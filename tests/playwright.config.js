@@ -27,7 +27,7 @@ const projects = {
 
 export default defineConfig({
   testDir: 'e2e',
-  testMatch: { e2e: ['basic.spec.js', 'smoke.spec.js', 'pwa.spec.js', 'upload.spec.js'], auth: 'auth.spec.js', shot: 'shot.spec.js' }[suite],
+  testMatch: { e2e: ['basic.spec.js', 'reorder.spec.js', 'smoke.spec.js', 'pwa.spec.js', 'upload.spec.js'], auth: 'auth.spec.js', shot: 'shot.spec.js' }[suite],
   outputDir: 'output/results',
   fullyParallel: suite === 'e2e',
   workers: suite === 'e2e' ? 4 : 1,

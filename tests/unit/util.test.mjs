@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { numberedFileName, makeFileName, sanitizeFileName, defaultDocName, formatBytes, uid, debounce } from '../../js/util.js';
+import { parseListing, numberedFileName, makeFileName, sanitizeFileName, defaultDocName, formatBytes, uid, debounce } from '../../js/util.js';
 
 const date = new Date(2026, 11, 4, 9, 5, 7);
 
@@ -21,6 +21,17 @@ test('sanitizeFileName', () => {
 test('numberedFileName', () => {
   assert.equal(numberedFileName('a.pdf', 2), 'a-2.pdf');
   assert.equal(numberedFileName('a.b.PDF', 3), 'a.b-3.pdf');
+});
+
+test('parseListing keeps PDF files, newest first', () => {
+  const files = parseListing([
+    { name: 'old.pdf', type: 'file', mtime: 'Thu, 03 Dec 2026 10:00:00 GMT', size: 1 },
+    { name: 'dir.pdf', type: 'directory', mtime: 'Fri, 04 Dec 2026 10:00:00 GMT' },
+    { name: 'note.txt', type: 'file', mtime: 'Fri, 04 Dec 2026 10:00:00 GMT', size: 1 },
+    { name: 'new.PDF', type: 'file', mtime: 'Fri, 04 Dec 2026 10:00:00 GMT', size: 2 },
+  ]);
+  assert.deepEqual(files.map((f) => f.name), ['new.PDF', 'old.pdf']);
+  assert.equal(files[0].size, 2);
 });
 
 test('formatBytes', () => {

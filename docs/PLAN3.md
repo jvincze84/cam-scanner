@@ -3,6 +3,7 @@
 **Start only if the user asks.** The parts are mostly independent; ask which ones are wanted. Suggested order: **A) Saved documents** → **B) Filters** → **C) Offline polish** → **D) Extras**.
 (Installability and the auth-safe service worker are already done in PLAN1; runtime caching of OpenCV in PLAN2.)
 
+Already done in PLAN1: server upload and "Browse uploaded" (SPEC §7.1–7.2), drag reordering.
 Prerequisite: PLAN1 and PLAN2 done. Read `SPEC.md` §6.6, §11, §12.
 
 ---
@@ -41,7 +42,7 @@ Prerequisite: PLAN1 and PLAN2 done. Read `SPEC.md` §6.6, §11, §12.
 
 ## D) Extras (only if asked)
 - [ ] "Export as images" (share / download JPEGs).
-- [ ] Drag-to-reorder in the grid (long press + drag, Pointer Events).
+- [x] Drag-to-reorder in the grid (long press + drag, Pointer Events). Done in PLAN1 (user request).
 - [ ] Retake a page from the editor, keeping its position.
 - [ ] Add pages to an existing document from the Library.
 - [ ] Share Target (receive images from other apps) – Android only; manifest `share_target` + SW handling. Note: a POST share target goes through the auth proxy – check it with the auth suite.

@@ -96,5 +96,6 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname.endsWith('/version.json')) return; // network only
+  if (url.pathname.startsWith(new URL('upload/', self.location).pathname)) return; // user files: never cached
   event.respondWith(request.mode === 'navigate' ? navigate(request) : asset(request));
 });

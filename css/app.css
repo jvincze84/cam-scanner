@@ -41,15 +41,18 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; }
+html { height: 100%; overflow: hidden; }
 body {
   background: var(--bg);
   color: var(--text);
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Pinned to the visible viewport. No vh/dvh: on Android they can disagree with what is
+     really visible (e.g. after a reload), pushing a toolbar off the screen. */
+  position: fixed;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  height: 100dvh;
   overflow: hidden;
   -webkit-tap-highlight-color: transparent;
 }
@@ -63,6 +66,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 
 .bar {
   position: relative;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -71,8 +75,9 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
   border-bottom: 1px solid var(--border);
 }
 .title { flex: 1; min-width: 0; margin: 0 8px; font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.content { flex: 1; overflow: auto; padding: 12px calc(12px + env(safe-area-inset-right)) 12px calc(12px + env(safe-area-inset-left)); }
+.content { flex: 1; min-height: 0; overflow: auto; padding: 12px calc(12px + env(safe-area-inset-right)) 12px calc(12px + env(safe-area-inset-left)); }
 .toolbar {
+  flex: none;
   display: flex;
   gap: 8px;
   padding: 8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
@@ -135,6 +140,14 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .tile img { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain; }
 .tile-number { position: absolute; left: 6px; bottom: 6px; min-width: 26px; padding: 1px 7px; border-radius: 13px; background: var(--toast-bg); color: var(--toast-text); font-size: 0.8rem; font-weight: 700; }
 .tile-add { border-style: dashed; border-width: 2px; color: var(--muted); font-weight: 600; }
+/* No iOS callout / text selection on long press: it starts a drag. */
+.grid .tile { -webkit-touch-callout: none; }
+.grid .tile img { pointer-events: none; }
+.grid.sorting { touch-action: none; }
+.tile-source { outline: 3px dashed var(--accent); outline-offset: -3px; }
+.tile-source > * { opacity: 0.35; }
+.tile-ghost { position: fixed; z-index: 100; margin: 0; pointer-events: none; transform: scale(1.06); box-shadow: 0 10px 28px rgb(0 0 0 / 0.35); }
+.grid-hint { margin: 12px 0 0; text-align: center; font-size: 0.8rem; color: var(--muted); }
 .version { margin: 16px 0 0; text-align: center; font-size: 0.75rem; color: var(--muted); }
 
 .camera { position: fixed; inset: 0; background: var(--camera-bg); color: var(--camera-text); }
@@ -180,7 +193,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .tools { justify-content: space-between; }
 .tool { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 52px; padding: 4px 0; border: 0; border-radius: 10px; background: transparent; font-size: 0.75rem; }
 
-.dialog { width: min(100% - 24px, 440px); max-height: calc(100dvh - 24px); padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.dialog { width: min(100% - 24px, 440px); max-height: calc(100% - 24px); padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .dialog::backdrop { background: var(--backdrop); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; }
 .dialog h2 { margin: 0; font-size: 1.15rem; }
@@ -230,3 +243,11 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .diagnostics h2 { margin: 12px 0 4px; font-size: 0.85rem; text-transform: uppercase; color: var(--muted); }
 .diagnostics pre { margin: 0; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; font-size: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .diagnostics textarea { width: 100%; height: 40vh; font-family: monospace; font-size: 0.75rem; background: var(--surface); }
+
+.files { display: flex; flex-direction: column; gap: 8px; max-width: 640px; margin: 0 auto; padding: 0; list-style: none; }
+.files li { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.files div { flex: 1; min-width: 0; }
+.file-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.file-details { display: block; color: var(--muted); font-size: 0.8rem; }
+.files .button { flex: none; padding: 8px 12px; }
+.files-status { text-align: center; color: var(--muted); }

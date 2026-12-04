@@ -40,6 +40,29 @@ async function buildInfo() {
   }
 }
 
+// To debug bars pushed off screen on real devices.
+function layoutInfo() {
+  const unit = (height) => {
+    const el = document.createElement('div');
+    el.style.cssText = `position:fixed;visibility:hidden;height:${height}`;
+    document.body.append(el);
+    const px = Math.round(el.getBoundingClientRect().height);
+    el.remove();
+    return px;
+  };
+  const body = document.body.getBoundingClientRect();
+  const view = window.visualViewport;
+  return {
+    inner: `${innerWidth}x${innerHeight}`,
+    visualViewport: view ? { width: Math.round(view.width), height: Math.round(view.height), offsetTop: Math.round(view.offsetTop), scale: view.scale } : null,
+    body: { top: Math.round(body.top), width: Math.round(body.width), height: Math.round(body.height), scrollTop: document.body.scrollTop },
+    scroll: `${Math.round(scrollX)},${Math.round(scrollY)}`,
+    units: { vh: unit('100vh'), dvh: unit('100dvh'), svh: unit('100svh'), lvh: unit('100lvh') },
+    safeArea: { top: unit('env(safe-area-inset-top)'), bottom: unit('env(safe-area-inset-bottom)') },
+    rootFontSize: getComputedStyle(document.documentElement).fontSize,
+  };
+}
+
 export async function collectReport() {
   const media = (q) => matchMedia(q).matches;
   const server = await buildInfo();
@@ -58,6 +81,7 @@ export async function collectReport() {
       devicePixelRatio,
       colorScheme: media('(prefers-color-scheme: dark)') ? 'dark' : 'light',
     },
+    layout: layoutInfo(),
     capabilities: {
       getUserMedia: Boolean(navigator.mediaDevices?.getUserMedia),
       imageCapture: 'ImageCapture' in window,

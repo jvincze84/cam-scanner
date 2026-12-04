@@ -209,3 +209,18 @@ test('capture works without ImageCapture (canvas path) @camera', async ({ page }
   await expect(tiles(page)).toHaveCount(2);
   expect(await thumbSize(tiles(page).first())).toEqual({ width: 400, height: 225 });
 });
+
+test('the bars stay on screen with many pages and a changing viewport height', async ({ page }) => {
+  await importImages(page, ...Array(10).fill('portrait.png'));
+  for (const height of [800, 560, 700]) {
+    await page.setViewportSize({ width: 390, height });
+    await page.evaluate(() => window.scrollTo(0, 500));
+    await page.locator('#grid .tile-add').focus();
+    const bar = await page.locator('[data-screen="home"] .bar').boundingBox();
+    const toolbar = await page.locator('[data-screen="home"] .toolbar').boundingBox();
+    const banners = await page.locator('#banners').evaluate((el) => el.offsetHeight); // iOS install hint
+    expect(bar.y).toBeCloseTo(banners, 0);
+    expect(toolbar.y + toolbar.height).toBeCloseTo(height, 0);
+    expect(await page.evaluate(() => [scrollY, document.body.scrollTop])).toEqual([0, 0]);
+  }
+});

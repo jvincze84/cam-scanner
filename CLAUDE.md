@@ -5,7 +5,7 @@ Guide for the model / developer working on this project. **Read this first**, th
 ## What it is
 A phone-first, in-browser (PWA) document scanner, a simplified CamScanner:
 shoot several pages → detect and straighten the paper → rotate, reorder, delete → export / share as PDF.
-**All processing runs on the phone, there is no application backend.** Images leave the device only when the user shares or uploads the finished PDF; the container (plain nginx) serves static files and accepts PDF uploads (`PUT upload/<name>.pdf` → volume `/data/upload`, SPEC §7.1).
+**All processing runs on the phone, there is no application backend.** Images leave the device only when the user shares or uploads the finished PDF; the container (plain nginx) serves static files and accepts PDF uploads (`PUT upload/<name>.pdf` → volume `/data/upload`), lists and returns them (SPEC §7.1–7.2).
 
 **Non-goals:** OCR / text recognition (explicitly not wanted – do not suggest or add it), cloud sync, user accounts, in-app authentication, multi-language UI, native app, Kubernetes manifests (until the user asks).
 
@@ -22,18 +22,22 @@ Phases build on each other; at the end of each one the app must be **usable on i
 ## Status (handover) – keep it up to date!
 At the end of every session update this section and the checklist of the current PLAN (`[ ]` → `[x]`); write down what is unfinished and why.
 
-- [x] PLAN1 – Basics (implemented 2026-12-04; waiting for the user's real-phone checklist)
-- [ ] PLAN2 – Scanner
+- [x] PLAN1 – Basics (implemented 2026-12-04, accepted by the user the same day)
+- [ ] PLAN2 – Scanner (next, on its own branch created by the user)
 - [ ] PLAN3 – Comfort (optional, only if the user asks)
 
-Current state (2026-12-04): PLAN1 is implemented, plus (user request) server upload of the PDF and the file name `YYYY-MM-DD_HH-MM-SS.pdf`; unit, e2e and auth suites are green and screenshots were reviewed. Not verified on real hardware: torch, `takePhoto()` on a real sensor, iOS, the NetBird proxy. Next: collect the user's feedback on the PLAN1 manual checklist; start PLAN2 when asked.
-Local run: the user set the host port to 8769 (compose default and the git-ignored `.env`). No git repo yet.
+Current state (2026-12-04): PLAN1 is finished, including the user's additions: PDF file name `YYYY-MM-DD_HH-MM-SS.pdf`, upload to the server, the "Browse uploaded" screen and long press + drag page reordering. Unit, e2e and auth suites are green, screenshots were reviewed.
+Confirmed by the user on a real phone (Honor 600 Pro, Android): drag-and-drop reordering works; the "toolbar slides off screen" bug is gone (fix: SPEC D20). The user considers phase 1 successful and expects a few smaller requests later.
+Not explicitly confirmed on real hardware: torch, `takePhoto()` quality, iOS in general, individual items of the PLAN1 manual checklist.
+Next: PLAN2 when the user asks. Read its "Starting point after PLAN1" section first.
+Local run: host port 8769 (compose default and the git-ignored `.env`, which also sets `UPLOAD_DIR=/srv/scans`).
+Git: branch `main`, remote `origin` (GitHub). The user commits, pushes and creates the phase branches.
 Open questions for the user: see `docs/SPEC.md` → "Open questions".
 
 ## Working with the user
 - The user writes in **Hungarian** → answer in Hungarian. **Everything in the repo is English**: docs, README, UI, code, comments, commit messages.
 - The UI is English, single language, no i18n. Keep all UI strings in `js/strings.js`.
-- Git: there is no repo yet. Ask the user before running `git init`. Commit **only when asked**, never push (no remote).
+- Git: commit **only when asked**; never push unless explicitly asked (the user handles pushing and branching). Check the current branch before working.
 - If a decision is not covered by the SPEC and is not obvious, pick a sensible default, record it in SPEC "Decisions", and tell the user.
 - Update `README.md` whenever user-facing behaviour or deployment changes.
 - **Verify, don't guess**: when the user reports a problem, first reproduce it with the test tools (`tests/run.sh shot`, `tests/run.sh e2e -g …`, `tests/run.sh repro`, the in-app Diagnostics report), then fix, then add a test that would have caught it.
@@ -49,7 +53,7 @@ Open questions for the user: see `docs/SPEC.md` → "Open questions".
 - **All URLs relative** (`js/main.js`, not `/js/main.js`), so the app works under a sub-path.
 - Target platforms: **Android Chrome and iOS Safari 16.4+**, both in the browser and installed to the home screen. Desktop Chrome/Firefox: must work (dev, tests), not a priority.
 
-## Layout (PLAN1 files exist; PLAN2/3 are targets)
+## Layout (files without a [PLANn] tag exist; tagged ones are targets)
 ```
 index.html              single HTML, every screen is a <section>
 manifest.webmanifest    PWA manifest (linked with crossorigin="use-credentials" – auth proxy!)
@@ -69,14 +73,14 @@ js/
   geometry.js           PURE functions (corner ordering, rotation mapping, convexity…) – unit tested in Node
   util.js               PURE helpers (file names, dates, uid) – unit tested
   pdf.js                PDF export (pdf-lib)
-  upload.js             PUT of the finished PDF to the server
+  upload.js             server PDFs: upload, list, download
   share.js              Web Share API / download
-  pwa.js                SW registration, update + install prompt
+  pwa.js                SW registration, update + install prompt, session probe
   detector.js           [PLAN2] promise-based client for the worker
   detect-worker.js      [PLAN2] classic worker, importScripts('../vendor/opencv.js'); [PLAN3] filters too
   processing.js         [PLAN2] page processing queue: detect → warp → (filter) → thumbnail
   db.js                 [PLAN3] IndexedDB
-  ui/                   UI code: home, camera-view, page-editor, export-dialog, diagnostics, toast (+ banners), confirm, importer, thumbs, dom; [P2/3] crop-editor, library
+  ui/                   UI code: home, camera-view, page-editor, export-dialog, diagnostics, uploads, toast (+ banners), confirm, importer, thumbs, sortable (drag reorder), dom; [P2/3] crop-editor, library
 icons/                  generated from icons/icon.svg (scripts/make-icons.sh)
 vendor/                 git-ignored, filled by fetch-vendor.sh during the image build
 scripts/                fetch-vendor.sh, make-icons.sh
@@ -111,6 +115,7 @@ Dockerfile, nginx.conf, docker-compose.yml, .dockerignore
 
 ## Testing – use it, don't test by hand
 - Every feature gets a test (pure function → `tests/unit/`, flow → `tests/e2e/`); run `tests/run.sh`.
+- New e2e spec files must be added to `testMatch` in `tests/playwright.config.js`.
 - E2E runs Chromium with a **fake camera** (`--use-file-for-fake-video-capture`, fixtures `tests/fixtures/*.y4m`).
 - `tests/run.sh auth` runs the app behind `tests/authproxy/` (an nginx that mimics an OAuth proxy: cookie or 302 to a login page) to check manifest, SW and session expiry.
 - Real-device checks are done by the user – at the end of every PLAN give them the short manual checklist (in the PLAN files). They can send you the in-app **Diagnostics report** (Menu → Diagnostics → Copy report).

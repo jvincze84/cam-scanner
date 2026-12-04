@@ -12,7 +12,7 @@ A document scanner that runs in the phone's browser:
 1. The user shoots several pages in a row with the phone camera.
 2. The app detects the sheet of paper, crops the background and corrects the perspective. [P2]
 3. Per page the user can rotate, reorder, delete, and adjust the corners by hand. [P2]
-4. The result is downloaded or shared as a PDF (e-mail, Drive, messengers…).
+4. The result is downloaded, shared (e-mail, Drive, messengers…) or uploaded to the server as a PDF.
 
 **Principles**
 - Private and offline-capable: **no application backend**, all processing on the device. The server serves static files and, on explicit user action, stores uploaded PDFs (§7.1).
@@ -45,9 +45,10 @@ Without a secure context (HTTPS or `localhost`) the camera is unavailable: the a
 3. Shutter → short flash animation, the thumbnail appears in the corner with a counter ("3"). The user can keep shooting immediately (processing happens in the background).
 4. "Done" (or Android back) → back to the Document screen, pages in a grid.
 5. [P2] Pages being processed show a small spinner; when done the thumbnail switches to the straightened image.
-6. "Export PDF" → **Export** dialog (file name, page size, quality) → "Create PDF" → done → "Share" or "Download".
+6. "Export PDF" → **Export** dialog (file name, page size, quality) → "Create PDF" → done → "Share", "Upload" or "Download".
 
 ### 3.2 Edit a page
+- Document screen: holding a page and dragging it moves it (`js/ui/sortable.js`). The other pages make room, the grid scrolls near its top / bottom edge, Escape or an interrupted touch cancels. A short tap opens the page.
 - Tap a thumbnail → **Page editor**: large preview, toolbar at the bottom:
   - ⟲ / ⟳ rotate by 90° (visible immediately),
   - ◀ / ▶ move the page backward/forward in the order,
@@ -89,13 +90,14 @@ each screen change does `history.pushState({screen})`, `popstate` goes back. So 
 | Page editor | `page` | P1 (P2: Crop button, P3: filters) |
 | Export dialog | `export` (modal `<dialog>`) | P1 |
 | Diagnostics | `diagnostics` | P1 |
+| Uploaded files | `uploads` | P1 |
 | Corner editor | `crop` | P2 |
 | Settings | `settings` (simple `<dialog>`) | P2 (auto-crop toggle), extended in P3 |
 | Library | `library` | P3 |
 
 **Visual direction**: dark camera screen; the rest follows the system theme (`prefers-color-scheme`); every colour is a CSS variable (`:root` + `@media (prefers-color-scheme: dark)`). System font. Inline SVG icons (no icon font). Bottom toolbars near the thumb, respecting `env(safe-area-inset-*)` (notch / home indicator). `viewport-fit=cover`.
 
-**Document screen**: header (document name, menu: New document, Settings [P2], Install app, Diagnostics), 2–3 column grid of A4-ratio thumbnails (`object-fit: contain`) with page numbers, last tile "+ Scan". Fixed bottom bar: "Scan", "Import", "Export PDF" (disabled without pages).
+**Document screen**: header (document name, menu: New document, Settings [P2], Install app, Browse uploaded, Diagnostics), 2–3 column grid of A4-ratio thumbnails (`object-fit: contain`) with page numbers, last tile "+ Scan", below it the reorder hint (2+ pages) and the version. Empty state: Scan, Import from gallery, Browse uploaded. Bottom bar: "Scan", "Import", "Export PDF" (disabled without pages).
 
 **Camera screen**: full-screen `<video>` with **`object-fit: contain`** (black bars – what you see is what is captured, and the P2 overlay mapping is trivial). Bottom: thumbnail + counter (tap = Done), large round shutter, torch button (only if supported). Top: close (X).
 
@@ -150,8 +152,14 @@ each screen change does `history.pushState({screen})`, `popstate` goes back. So 
 | `JPEG_QUALITY_STORE` | 0.9 | |
 | `EXPORT_PRESETS` | `small: {maxSide: 1400, quality: 0.7}`, `standard: {maxSide: 2000, quality: 0.82}`, `high: {maxSide: 3000, quality: 0.9}` | |
 | `UNDO_TIMEOUT_MS` | 5000 | |
-| `NAV_NETWORK_TIMEOUT_MS` | 4000 | SW navigation network-first timeout (§11) |
+| `NAV_NETWORK_TIMEOUT_MS` | 4000 | SW navigation network-first timeout (§11); defined in `sw.js` |
 | `LOG_BUFFER_SIZE` | 100 | diagnostics ring buffer |
+| `LONG_PRESS_MS`, `LONG_PRESS_SLOP` | 350, 8 px | start of a drag in the grid |
+| `DRAG_EDGE`, `DRAG_SCROLL_STEP` | 60 px, 10 px/frame | auto-scroll while dragging |
+| `UNDO_TIMEOUT_MS`, `TOAST_TIMEOUT_MS` | 5000, 4000 | |
+| `TAKE_PHOTO_TIMEOUT_MS` | 3000 | |
+| `PROBE_MIN_INTERVAL_MS` | 60000 | session probe |
+| `DOWNLOAD_URL_TTL_MS` | 60000 | |
 
 ---
 
@@ -253,10 +261,16 @@ In the worker, on `processed` (or `original`):
 
 ### 7.1 Upload to the server (`upload.js`)
 - Third button after the PDF is ready: `PUT upload/<encoded file name>` (relative URL, `redirect: 'manual'`).
-- nginx (`dav_methods PUT`) writes to `/data/upload` (volume). Only `PUT` of `*.pdf` names without slashes / leading dot; no listing, read or delete; max 200 MB; files are world-readable.
+- nginx (`dav_methods PUT`) writes to `/data/upload` (volume). Only `*.pdf` names without slashes / leading dot; no delete; max 200 MB; files are world-readable.
 - Never overwrites: existing name → 409 → the client retries as `name-2.pdf` … `name-20.pdf`.
 - Success is only 201/204. Redirect or 401 → "session expired" + probe; network error, 413, other statuses → message, the button stays usable.
-- The published port without the auth proxy allows anonymous uploads – documented in README.
+- The published port without the auth proxy allows anonymous listing, download and upload – documented in README.
+
+### 7.2 Browse uploaded files (`ui/uploads.js`)
+- Screen `uploads`, opened with "Browse uploaded" (empty Document screen, below Import; also in the menu).
+- List: `GET upload/` (nginx `autoindex_format json`), PDF files only, newest first: name, date, size, "Download". Refresh button; states loading / empty / error.
+- Download: `GET upload/<name>` with `redirect: 'manual'`, accepted only as `application/pdf`, then saved from a Blob – an expired session shows the session banner instead of saving a login page or leaving the app (pages in memory survive).
+- The service worker never intercepts or caches `upload/`. No delete or rename.
 
 ---
 
@@ -270,19 +284,20 @@ In the worker, on `processed` (or `original`):
 | `log.js` | `log.info/warn/error(event, data)`, ring buffer (`LOG_BUFFER_SIZE`), `getEntries()`; also mirrors to `console` | no | yes |
 | `store.js` | document + pages: `addPage`, `updatePage`, `removePage` (returns data for undo), `restorePage`, `movePage`, `rotatePage`, `clear`; `change` events | no (EventTarget) | yes (Node 22 has EventTarget) |
 | `camera.js` | `start(videoEl)`, `capture()` → Blob, `stop()`, `torchSupported()`, `setTorch()`, `getInfo()` | yes | e2e (fake camera) |
-| `image.js` | `loadBitmap(blob)`, `drawScaled(bitmap, maxSide)`, `canvasToJpeg(canvas, q)`, `ingestImage(blob)`, `imageDataFrom(src, maxSide)` [P2] | yes (canvas) | e2e |
+| `image.js` | `loadBitmap(blob)`, `createCanvas`, `releaseCanvas`, `drawScaled(source, maxSide)`, `canvasToJpeg(canvas, q)`, `ingestImage(blob)`, `imageDataFrom(src, maxSide)` [P2] | yes (canvas) | e2e |
 | `render.js` | `renderPage()` | yes (canvas) | e2e |
-| `geometry.js` | `rotatedSize`, `fitRect`, `normalizeRotation`; [P2] `orderCorners`, `isConvex`, `isValidQuad`, `quadArea`, `interiorAngles`, `scoreQuad`, `pickBestQuad`, `normalizeQuad`/`denormalizeQuad`, `toView`/`fromView`, `quadToView`/`quadFromView`, `outputSize`, `snapAspect`, `emaQuad` | **no** | **yes** |
-| `util.js` | `makeFileName(date)`, `sanitizeFileName`, `defaultDocName(date)`, `debounce`, `uid` | no | yes |
+| `geometry.js` | `rotatedSize`, `fitRect`, `scaleToFit`, `pdfPageLayout`, `normalizeRotation`; [P2] `orderCorners`, `isConvex`, `isValidQuad`, `quadArea`, `interiorAngles`, `scoreQuad`, `pickBestQuad`, `normalizeQuad`/`denormalizeQuad`, `toView`/`fromView`, `quadToView`/`quadFromView`, `outputSize`, `snapAspect`, `emaQuad` | **no** | **yes** |
+| `util.js` | `makeFileName(date)`, `numberedFileName`, `sanitizeFileName`, `defaultDocName(date)`, `formatDateTime`, `formatBytes`, `parseListing`, `debounce`, `uid` | no | yes |
 | `pdf.js` | `buildPdf(pages, {pageSize, preset, name, onProgress})` → Blob | no (uses render) | e2e (PDF checked with pdf-lib in Node) |
-| `upload.js` | `uploadFile(file)` → stored name | no | e2e (`upload`, `auth`) |
+| `upload.js` | `uploadFile(file)` → stored name, `listUploads()`, `fetchUpload(name)`, `UploadError` | no | e2e (`upload`, `auth`) |
 | `share.js` | `canShareFile(file)`, `shareFile(file)`, `download(blob, name)` | yes | e2e (download path) |
 | `pwa.js` | SW registration, update detection, `beforeinstallprompt`, iOS install hint, auth probe (§10.4) | yes | e2e (`auth` suite) |
 | `ui/diagnostics.js` | collects and renders the report (§14.3), "Copy report" | yes | e2e |
 | `detector.js` [P2] | worker lifecycle (lazy start), `ready()`, `detect(imageData)`, `warp(imageData, corners, w, h)`, request-id promises, timeouts, `state` | yes (Worker) | e2e |
 | `detect-worker.js` [P2] | load OpenCV, `detect`, `warp`, [P3] `filter` | worker | e2e with fixtures |
 | `processing.js` [P2] | per-page queue: detect → warp → thumb | yes | e2e |
-| `ui/*.js` | per screen: DOM, event handlers, store subscription | yes | e2e |
+| `ui/sortable.js` | long press + drag reordering of the grid (§3.2) | yes | e2e (`reorder`) |
+| `ui/*.js` | per screen: DOM, event handlers, store subscription (`home`, `camera-view`, `page-editor`, `export-dialog`, `uploads`, `diagnostics`; helpers `dom`, `toast`, `confirm`, `importer`, `thumbs`) | yes | e2e |
 
 Worker message protocol [P2]:
 ```js
@@ -313,7 +328,7 @@ Start loading OpenCV after app start, when idle (`requestIdleCallback` / `setTim
 ## 9. Container and local run
 
 - **Image**: `nginxinc/nginx-unprivileged:alpine` (non-root, port **8080**). Multi-stage `Dockerfile`:
-  1. `alpine` + `curl` → `scripts/fetch-vendor.sh` (pinned versions + sha256; mismatch fails the build); compute `VERSION` = first 12 chars of a sha256 over all app files + vendor; `sed` `__VERSION__` into `sw.js` and `js/version.js`; write `version.json` (`{"version": "...", "builtAt": "<UTC ISO>"}`).
+  1. `alpine` + `curl` → `scripts/fetch-vendor.sh` (pinned versions + sha256; mismatch fails the build); compute `VERSION` = first 12 chars of a sha256 over all app files + vendor (+ build arg `VERSION_SUFFIX`, tests only); generate the SW precache list; `sed` `__VERSION__` into `sw.js`, `js/version.js` and `index.html`; write `version.json` (`{"version": "...", "builtAt": "<UTC ISO>"}`).
   2. nginx-unprivileged: copy the result + `nginx.conf` (`/etc/nginx/conf.d/default.conf`).
 - **nginx.conf**:
   - `listen 8080;` root `/usr/share/nginx/html`.
@@ -324,29 +339,41 @@ Start loading OpenCV after app start, when idle (`requestIdleCallback` / `setTim
   - `location = /healthz { return 200 "ok"; }` (relative to the server root; used by the compose healthcheck and later Kubernetes probes).
   - gzip for js/css/html/json (opencv.js compresses to ~3 MB).
   - No `try_files` fallback to `index.html` for missing assets (a 404 must stay a 404 so the SW never caches HTML as JS).
+  - `absolute_redirect off` (a redirect must not leak the internal host / port behind a proxy).
+  - `location = /upload/` (GET: JSON listing) and `/upload/<name>.pdf` (GET, PUT without overwrite → 409, max 200 MB, `Content-Disposition: attachment`), both `no-store`, root `/data` (§7.1–7.2).
 - **docker-compose.yml**:
   ```yaml
   services:
     app:
       build: .
       image: cam-scanner-pwa:local
-      ports: ["${PORT:-8769}:8080"]
-      read_only: true                 # rehearsal for Kubernetes readOnlyRootFilesystem
-      tmpfs: ["/tmp"]                 # nginx-unprivileged writes pid/cache to /tmp
+      ports:
+        - "${PORT:-8769}:8080"
+      read_only: true # rehearsal for Kubernetes readOnlyRootFilesystem
+      tmpfs:
+        - /tmp # nginx-unprivileged writes pid/cache here
+      volumes:
+        # Uploaded PDFs. UPLOAD_DIR=/some/host/dir uses a host directory (must be writable by uid 101).
+        - "${UPLOAD_DIR:-uploads}:/data/upload"
       healthcheck:
         test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
         interval: 30s
         timeout: 3s
+        start_period: 10s
+        start_interval: 1s
       restart: unless-stopped
+
+  volumes:
+    uploads:
   ```
 - `/data/upload` is a volume (compose: named volume `uploads`, or a host directory via `UPLOAD_DIR`, writable by uid 101; Kubernetes later: a PVC). The image creates it owned by uid 101.
 - No environment variables are needed. The container must not require root or a writable root fs.
 
-### Vendor versions (starting proposal – verify during implementation and record the sha256)
+### Vendor versions (sha256 recorded in `scripts/fetch-vendor.sh`)
 | File | Source | Version |
 |---|---|---|
 | `vendor/pdf-lib.min.js` | `https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js` | 1.17.1 |
-| `vendor/opencv.js` | `https://docs.opencv.org/4.10.0/opencv.js` (fallback: `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js`) | 4.10.0 |
+| `vendor/opencv.js` [P2, proposal – verify and record] | `https://docs.opencv.org/4.10.0/opencv.js` (fallback: `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js`) | 4.10.0 |
 
 `fetch-vendor.sh` format: one `name url sha256` line per file; compute the sha256 on first download (`sha256sum`), write it in, and tell the user.
 
@@ -357,8 +384,8 @@ Start loading OpenCV after app start, when idle (`requestIdleCallback` / `setTim
 ### 10.1 Environments
 | Stage | HTTPS + auth | App |
 |---|---|---|
-| Local dev / tests | none (`http://localhost:8080`), or the fake auth proxy in `tests/authproxy/` | compose |
-| Local phone testing (after PLAN1 v1) | **NetBird reverse proxy** (HTTPS + SSO login) → `http://<docker-host>:8080` | compose |
+| Local dev / tests | none (`http://localhost:8769`), or the fake auth proxy in `tests/authproxy/` | compose |
+| Local phone testing (after PLAN1 v1) | **NetBird reverse proxy** (HTTPS + SSO login) → `http://<docker-host>:8769` | compose |
 | Production (later) | Kubernetes Ingress + **oauth2-proxy sidecar** in the same pod → `http://127.0.0.1:8080` | same image |
 
 The app contains **no auth logic**. Kubernetes manifests are **out of scope until the user asks**; only keep the image Kubernetes-ready (non-root, port 8080, read-only root fs + `/tmp` emptyDir, `/healthz`).
@@ -385,7 +412,7 @@ An OAuth proxy answers unauthenticated requests with a **302 to the identity pro
 
 ### 10.4 Session / connectivity probe (`pwa.js`) [P1]
 - On start and on every `visibilitychange` → visible (max once per minute): `fetch('version.json', { cache: 'no-store', redirect: 'manual' })`.
-  - `ok` → state `online`; if `version !== APP_VERSION` → trigger `registration.update()`.
+  - `ok` → state `online`; if `version !== APP_VERSION` → trigger `registration.update()`. A 200 answer that is not JSON counts as `auth-expired`.
   - `type === 'opaqueredirect'` or status 401/403 → state `auth-expired` → banner "Your session has expired. Sign in again" with a "Sign in" button = `location.reload()` (the navigation goes to the login page).
   - network error → state `offline` (no banner; the app works offline).
 - **Before any reload** (sign in, update) warn if there are unsaved pages (P1–P2 keep pages in memory only): "You have N unsaved pages. Export them first or they will be lost." with "Reload anyway" / "Cancel". In P3 everything is saved, so no warning.
@@ -400,8 +427,8 @@ An OAuth proxy answers unauthenticated requests with a **302 to the identity pro
 - Icons: one SVG source (`icons/icon.svg`), PNGs generated by `scripts/make-icons.sh` in Docker (e.g. an image with `rsvg-convert`). Never edit the PNGs by hand. PNGs are committed.
 - `sw.js`:
   - Cache name `cam-scanner-${VERSION}`; `activate` deletes other `cam-scanner-*` caches and calls `clients.claim()`.
-  - `install`: precache the app shell (`./`, `index.html`, css, all js modules, icons, manifest, `vendor/pdf-lib.min.js`) with the checks of §10.2 rule 2. No automatic `skipWaiting()`.
-  - `fetch`: same-origin GET only. Navigation → network-first (§10.2 rule 3). `version.json` → network only. Other app files → cache-first, falling back to network (store only valid responses). [P2] `vendor/opencv.js` → cache-first, cached at runtime on first successful load (large, must not block install).
+  - `install`: precache the app shell (`./`, `index.html`, css, all js modules, icons, manifest, `vendor/pdf-lib.min.js`; list generated at build, D12) with the checks of §10.2 rule 2; `index.html` must carry this version's `app-version` meta. No automatic `skipWaiting()`.
+  - `fetch`: same-origin GET only. Navigation → network-first (§10.2 rule 3). `version.json` → network only; `upload/` → not intercepted at all. Other app files → cache-first, falling back to network (store only valid responses). [P2] `vendor/opencv.js` → cache-first, cached at runtime on first successful load (large, must not block install).
   - `message` `'skipWaiting'` → `self.skipWaiting()`.
 - `pwa.js`: register `sw.js` (relative URL); when a new SW is `waiting` → banner "Update available" + "Reload" (with the unsaved-pages warning of §10.4) → `postMessage('skipWaiting')` → on `controllerchange` → `location.reload()` (once).
 - Install: Android – catch `beforeinstallprompt`, menu item "Install app"; iOS (not standalone) – one-time hint (Share → Add to Home Screen), stored in `localStorage`.
@@ -436,6 +463,8 @@ An OAuth proxy answers unauthenticated requests with a **302 to the identity pro
 | iOS installed + auth | separate cookie jar and storage from Safari | log in once in the app; documented in README |
 | Android | `takePhoto()` slow or failing on some devices | 3 s timeout → canvas fallback |
 | Android back button | without history it closes the PWA | `router.js` pushState on every screen |
+| Android viewport units | `100dvh` may not match the visible area (e.g. after reload) → bars off screen | body is `position: fixed; inset: 0`, no vh/dvh |
+| Long press | Android context menu / iOS callout, and scrolling fights dragging | prevent `contextmenu`, `-webkit-touch-callout: none`, non-passive `touchmove` registered up front, drag starts only after a still hold |
 | EXIF | imported photos appear rotated | `createImageBitmap(blob, { imageOrientation: 'from-image' })` |
 | Camera | keeps running in the background, drains battery | `visibilitychange` → stop / restart |
 | Memory | many 12 MP images | resize before storing, keep Blobs, `bitmap.close()` |
@@ -453,28 +482,32 @@ The developer (model) must be able to **see and check** what the user reports. T
 ### 14.1 Automated (`tests/run.sh`, everything in Docker)
 - **Unit** (`tests/unit/*.test.mjs`, `node --test`, `node:22-alpine`, project mounted read-only): `geometry.js`, `util.js`, `store.js`, `log.js`.
 - **E2E** (`tests/e2e/*.spec.js`, official Playwright Docker image, pinned in `tests/Dockerfile`):
-  - The app runs from the production `Dockerfile` in a test container on a dedicated Docker network; the Playwright container reaches it as `http://app:8080`. A non-localhost HTTP origin is not a secure context → Chromium flag `--unsafely-treat-insecure-origin-as-secure=http://app:8080` (alternative: a `socat` forward so the app is `localhost` inside the Playwright container).
-  - Fake camera: `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-video-capture=/fixtures/paper.y4m`.
+  - The app runs from the production `Dockerfile` in a test container on a dedicated Docker network; the Playwright container reaches it as `http://localhost:8080` through `tests/forward.mjs` (D15). The test upload volume is mounted read-only into the Playwright container.
+  - Specs: `smoke`, `basic`, `reorder` (incl. real touch events via CDP), `pwa`, `upload`; `auth` and `shot` run separately.
+  - Fake camera: `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-video-capture=/work/tests/fixtures/paper.y4m`.
   - Viewports: Pixel 7 and iPhone 14 profiles (Chromium engine).
   - A WebKit project runs the non-camera tests (import, editor, export) to catch Safari-specific JS problems early (Linux WebKit ≠ iOS Safari, but close enough for syntax/API gaps).
   - Downloaded PDFs are checked in Node with `pdf-lib` (page count, page sizes, orientation).
-- **Auth suite** (`tests/run.sh auth`): compose-like setup `browser → authproxy (nginx) → app`. `tests/authproxy/nginx.conf` mimics oauth2-proxy: requests without cookie `session=ok` get `302` to `http://login:8081/?rd=...` (a tiny static "login" page that sets the cookie and redirects back); `/_expire` clears the cookie. Tests:
+- **Auth suite** (`tests/run.sh auth`): compose-like setup `browser → authproxy (nginx) → app`. `tests/authproxy/nginx.conf` mimics oauth2-proxy: requests without cookie `session=ok` get `302` to `http://localhost:8081/?rd=...` (a tiny static "login" page that sets the cookie and redirects back); the tests expire the session by clearing the cookie. Tests:
   1. Logged in → manifest request carries the cookie (check via proxy access log or `page.on('request')` headers) → manifest parsed (`page.evaluate` of the installability: `navigator.serviceWorker.ready`, manifest fields fetched OK).
   2. SW installs and the cache contains **no** HTML under a JS/CSS URL and no redirected entries.
   3. Session expired → reload → lands on the login page → log in → back in the app.
   4. Session expired while the app is open → visibility change → "session expired" banner; with unsaved pages the reload warning appears.
   5. Offline (`context.setOffline(true)`) after first load → app starts from cache, camera screen opens.
   6. New `VERSION` deployed → "Update available" banner → reload → new version in Diagnostics.
+  7. Upload works with a session, is refused when it expired.
+  8. Browse uploaded works with a session, session banner when it expired.
 - **Screenshots** (`tests/run.sh screenshots`): every screen in light and dark, Pixel and iPhone sizes → `tests/output/*.png`.
-- **Ad-hoc screenshot** (`tests/run.sh shot <scenario> [--device iphone|pixel] [--dark]`): `tests/e2e/scenarios.js` exports named functions that drive the app into a state (`empty`, `grid3`, `editor-rotated`, `export-done`, `camera`, `diagnostics`, `session-expired`, [P2] `crop`, `camera-overlay`…). Used to reproduce what the user describes and look at it.
+- **Ad-hoc screenshot** (`tests/run.sh shot <scenario> [--device iphone|pixel] [--dark]`): `tests/e2e/scenarios.js` exports named functions that drive the app into a state (`empty`, `grid3`, `dragging`, `menu`, `editor-rotated`, `delete-undo`, `export-dialog`, `export-done`, `uploads`, `camera`, `camera-denied`, `diagnostics`, `session-expired`, `unsaved-warning`, `update-available`, [P2] `crop`, `camera-overlay`…). Used to reproduce what the user describes and look at it.
 - **Fixtures** (`tests/fixtures/`):
-  - `generate.sh`: Python (Pillow) in Docker draws synthetic photos: white "paper" with text lines, varying perspective, backgrounds (dark wood-like texture, grey desk, light desk, noisy), shadows; plus `fixtures.json` with the true corners and a difficulty tag (`easy` / `hard`). ffmpeg (in Docker) makes `.y4m` videos for the fake camera.
-  - Generated PNGs and `fixtures.json` are committed (small); `.y4m` is not (large, regenerated by `generate.sh`, called by `run.sh` when missing).
+  - Now: `generate.sh` + `make_images.py` create `portrait.png`, `exif6.jpg` and `paper.y4m`.
+  - [P2] `generate.sh`: Python (Pillow) in Docker draws synthetic photos: white "paper" with text lines, varying perspective, backgrounds (dark wood-like texture, grey desk, light desk, noisy), shadows; plus `fixtures.json` with the true corners and a difficulty tag (`easy` / `hard`). ffmpeg (in Docker) makes `.y4m` videos for the fake camera.
+  - Generated images (and [P2] `fixtures.json`) are committed (small); `.y4m` is not (large, regenerated by `generate.sh`, called by `run.sh` when missing).
 - **Repro** [P2] (`tests/run.sh repro <photo>`): runs detection in headless Chromium on a real photo the user provides (`tests/repro/`, git-ignored except a README) and writes `tests/output/repro-<name>.png` with all candidates (thin, coloured by strategy) and the chosen quad (thick), plus scores in the console. Photos with hand-annotated corners can be promoted to `tests/fixtures/real/` as regression cases.
 
 ### 14.2 Real phone testing
-- **Main path**: NetBird reverse proxy with HTTPS + login → compose on port 8080. The user sends feedback and Diagnostics reports.
-- **Android quick path**: USB + `chrome://inspect` → *Port forwarding* `8080 → localhost:8080`; on the phone `http://localhost:8080` is a secure context. Remote DevTools in the same place.
+- **Main path**: NetBird reverse proxy with HTTPS + login → compose on port 8769. The user sends feedback and Diagnostics reports.
+- **Android quick path**: USB + `chrome://inspect` → *Port forwarding* `8080 → localhost:8769`; on the phone `http://localhost:8080` is a secure context. Remote DevTools in the same place.
 - **iOS**: HTTPS required; debugging needs a Mac (Safari → Develop menu).
 - Every PLAN ends with a manual checklist for the user.
 
@@ -485,6 +518,8 @@ JSON, also rendered as a readable list; "Copy report" uses `navigator.clipboard.
 - Capabilities: `mediaDevices.getUserMedia`, `ImageCapture`, `canShare` with a file, `createImageBitmap` resize/`imageOrientation` support, `OffscreenCanvas`, `serviceWorker`, `storage.persist`, `BarcodeDetector` (informational).
 - Camera: last `track.getSettings()`, `getCapabilities()` (resolution ranges, torch), capture path used, last capture duration.
 - PWA: SW state (none / installing / waiting / active), controller version, last update error, auth probe state (§10.4), install prompt available.
+- Layout: inner size, visual viewport, body box and scroll, `vh`/`dvh`/`svh`/`lvh`, safe areas, root font size.
+- Document: page count and per page size, rotation, KB.
 - [P2] Detector: state, load time, last detect/warp durations, last chosen score.
 - [P3] Storage estimate, number of documents/pages.
 - `log.getEntries()` (last `LOG_BUFFER_SIZE` events and errors with stack).
@@ -511,9 +546,14 @@ JSON, also rendered as a readable list; "Copy report" uses `navigator.clipboard.
 | D14 | `apple-mobile-web-app-status-bar-style` is `default`, not `black-translucent` | white status bar text is unreadable on the light header |
 | D15 | Tests reach the containers as `localhost` through a small TCP forwarder (`tests/forward.mjs`) | a real secure context without browser flags, also in WebKit; closing a forwarder gives a real offline test |
 | D16 | Undo in the page editor jumps to the restored page; pages carry `thumbRotation` (rotation the thumbnail reflects) | less surprising; CSS can rotate a stale thumbnail meanwhile |
-| D17 | Upload is plain nginx WebDAV `PUT` into a volume, write-only and without overwrite (user request) | no application server or extra dependency; auth stays in the proxy |
+| D17 | Upload is plain nginx WebDAV `PUT` into a volume, without overwrite (user request) | no application server or extra dependency; auth stays in the proxy |
+| D18 | Uploaded files can be listed and downloaded in the app; no delete (user request) | plain nginx autoindex, no server code |
+| D19 | Pages are reordered by long press (350 ms) + drag in the grid; a quick swipe scrolls; the editor's Move earlier / later buttons stay (user request) | touch and mouse via Pointer Events, no library; buttons remain as the accessible path |
+| D20 | The body is pinned with `position: fixed; inset: 0`; no `vh` / `dvh` heights; header and toolbars never shrink | a toolbar slid off screen on a Honor 600 Pro after an update reload; confirmed fixed by the user |
 
 ## 16. Open questions (ask the user when relevant)
 - NetBird proxy hostname / sub-path (only needed for README examples; the app uses relative URLs).
 - Is "Export as images" (JPEGs) wanted next to PDF?
 - Is PLAN3 wanted at all, and which parts?
+- Should the compose port be bound to the proxy's interface only? As published, anyone who reaches it can list, download and upload without login.
+- Are delete (and, for iOS, share) wanted in "Browse uploaded"?

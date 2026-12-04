@@ -14,6 +14,10 @@ export const EXPORT_PRESETS = {
   standard: { maxSide: 2000, quality: 0.82 },
   high: { maxSide: 3000, quality: 0.9 },
 };
+export const LONG_PRESS_MS = 350; // hold a page this long to drag it (below Android's context menu)
+export const LONG_PRESS_SLOP = 8; // px of movement that turns a hold into a swipe
+export const DRAG_EDGE = 60; // px from the top / bottom of the grid area where dragging scrolls
+export const DRAG_SCROLL_STEP = 10; // px per frame
 export const A4 = { width: 595.28, height: 841.89 }; // PDF points
 export const UNDO_TIMEOUT_MS = 5000;
 export const TOAST_TIMEOUT_MS = 4000;

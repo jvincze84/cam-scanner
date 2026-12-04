@@ -26,6 +26,7 @@
       <div id="menu" class="menu" hidden>
         <button type="button" id="menu-new" data-str="newDocument"></button>
         <button type="button" id="menu-install" data-str="installApp" hidden></button>
+        <button type="button" id="menu-uploads" data-str="browseUploaded"></button>
         <button type="button" id="menu-diagnostics" data-str="diagnostics"></button>
       </div>
     </header>
@@ -35,8 +36,10 @@
         <p data-str="emptyText"></p>
         <button type="button" id="empty-scan" class="button primary big"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span data-str="scan"></span></button>
         <button type="button" id="empty-import" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 17 5-5 4 4 3-3 4 4"/><circle cx="16" cy="9" r="1.5"/></svg><span data-str="importGallery"></span></button>
+        <button type="button" id="empty-browse" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3z"/></svg><span data-str="browseUploaded"></span></button>
       </div>
       <div id="grid" class="grid" hidden></div>
+      <p id="grid-hint" class="grid-hint" data-str="reorderHint" hidden></p>
       <p class="version">v<span id="version"></span></p>
     </main>
     <nav class="toolbar">
@@ -94,6 +97,18 @@
     <main class="content diagnostics">
       <textarea id="diag-text" readonly hidden></textarea>
       <div id="diag-content"></div>
+    </main>
+  </section>
+
+  <section class="screen" data-screen="uploads" hidden>
+    <header class="bar">
+      <button type="button" id="files-back" class="icon-button" data-str-label="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-6-6 6 6 6"/></svg></button>
+      <h1 class="title" data-str="uploadedFiles"></h1>
+      <button type="button" id="files-refresh" class="icon-button" data-str-label="refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.5-5.4"/><path d="M17 2.5v4.6h-4.6"/></svg></button>
+    </header>
+    <main class="content">
+      <p id="files-status" class="files-status" role="status" hidden></p>
+      <ul id="files" class="files"></ul>
     </main>
   </section>
 

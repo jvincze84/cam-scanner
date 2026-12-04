@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
-import { test, expect, openApp, importImages } from './helpers.js';
+import { test, expect, openApp, importImages, waitForServiceWorker, cacheEntries } from './helpers.js';
 
 // The app container's upload volume, mounted read-only into the test container.
 const stored = async (name) => (await PDFDocument.load(await readFile(`/uploads/${name}`))).getPageCount();
@@ -34,16 +34,20 @@ test.describe(() => {
   });
 });
 
-test('the upload location only accepts new PDF files @chromium', async ({ request }, info) => {
+test('the upload location: list, read and add PDF files, nothing else @chromium', async ({ request }, info) => {
   const name = `upload/api-${info.project.name}-${Date.now()}.pdf`;
   expect((await request.put(name, { data: 'x' })).status()).toBe(201);
   expect((await request.put(name, { data: 'y' })).status()).toBe(409);
-  expect((await request.get(name)).ok()).toBe(false);
+  const file = await request.get(name);
+  expect(await file.text()).toBe('x');
+  expect(file.headers()).toMatchObject({ 'content-type': 'application/pdf', 'content-disposition': 'attachment', 'cache-control': 'no-store' });
+  const listing = await (await request.get('upload/')).json();
+  expect(listing.map((e) => `upload/${e.name}`)).toContain(name);
   expect((await request.delete(name)).ok()).toBe(false);
   for (const bad of ['upload/a.html', 'upload/.hidden.pdf', 'upload/sub/a.pdf', 'upload/..%2Fa.pdf', 'js/a.pdf', 'upload/']) {
     expect((await request.put(bad, { data: 'x' })).ok(), bad).toBe(false);
   }
-  expect((await request.get('upload/')).ok()).toBe(false);
+  expect((await request.delete('upload/')).ok()).toBe(false);
 });
 
 test.describe(() => {
@@ -56,5 +60,52 @@ test.describe(() => {
     await page.locator('#export-upload').click();
     await expect(page.locator('#export-status')).toContainText('refused the file (500)');
     await expect(page.locator('#export-upload')).toBeEnabled();
+  });
+});
+
+test('browse the uploaded files and download one', async ({ page }, info) => {
+  const base = `Browse ${info.project.name} #2 ${Date.now()}`;
+  await createPdf(page, base);
+  await page.locator('#export-upload').click();
+  await expect(page.locator('#export-status')).toContainText('Uploaded to the server');
+  await page.locator('#export-close').click();
+
+  await page.locator('#menu-button').click();
+  await page.locator('#menu-uploads').click();
+  const row = page.locator('#files li', { hasText: base });
+  await expect(row).toContainText('KB');
+  const [download] = await Promise.all([page.waitForEvent('download'), row.getByRole('button', { name: 'Download' }).click()]);
+  expect(download.suggestedFilename()).toBe(`${base}.pdf`);
+  expect((await PDFDocument.load(await readFile(await download.path()))).getPageCount()).toBe(2);
+  await page.goBack();
+  await expect(page.locator('#grid .tile[data-page-id]')).toHaveCount(2);
+});
+
+test('the file list is never cached by the service worker @chromium', async ({ page }) => {
+  await openApp(page);
+  await waitForServiceWorker(page);
+  const name = `cache-${Date.now()}.pdf`;
+  await page.locator('#empty-browse').click();
+  await expect(page.locator('#files-status')).not.toHaveText('Loading…');
+  await page.evaluate((n) => fetch(`upload/${n}`, { method: 'PUT', body: 'x' }), name);
+  await page.locator('#files-refresh').click();
+  await expect(page.locator('#files li', { hasText: name })).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#files li', { hasText: name }).locator('button').click()]);
+  expect(download.suggestedFilename()).toBe(name);
+  expect((await cacheEntries(page)).filter((e) => e.url.startsWith('/upload/'))).toEqual([]);
+});
+
+test.describe(() => {
+  test.use({ allowedErrors: /Failed to load resource/, serviceWorkers: 'block' });
+
+  test('empty list and server error', async ({ page }) => {
+    let status = 200;
+    await page.route('**/upload/', (route) => route.fulfill({ status, contentType: 'application/json', body: '[]' }));
+    await openApp(page);
+    await page.locator('#empty-browse').click();
+    await expect(page.locator('#files-status')).toHaveText('Nothing has been uploaded yet.');
+    status = 500;
+    await page.locator('#files-refresh').click();
+    await expect(page.locator('#files-status')).toHaveText('The server returned an error.');
   });
 });

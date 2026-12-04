@@ -4,6 +4,14 @@
 
 Prerequisite: PLAN1 done (`CLAUDE.md` "Status"). Read `SPEC.md` §6.2–6.5, §8, §10.2 (rule 8), §14.1 ("Repro").
 
+## Starting point after PLAN1 (check these first)
+- **Precache**: the Dockerfile precaches every file under `vendor/`. Exclude `opencv.js` there (it must be cached at runtime only, SPEC §11).
+- **Grid re-render vs. drag**: `ui/home.js` rebuilds the grid on every store change and cancels a running drag (`sortable.cancel()`). Background processing will emit updates, so update the affected tile in place or defer rendering while dragging; add a test.
+- **Store events** are `{type, pageId}` with type `add`, `update`, `rotate`, `move`, `remove`, `clear`. `add` also fires when Undo restores a page – do not reprocess already processed pages.
+- `geometry.js` currently has `normalizeRotation`, `rotatedSize`, `fitRect`, `scaleToFit`, `pdfPageLayout`; pages already carry `corners`, `detectedCorners`, `processed`, `status`, and `render.js` already prefers `processed`.
+- Keep the `upload/` bypass in `sw.js`; the app listens on 8080 in the container, 8769 on this host.
+- New spec files go into `testMatch` in `tests/playwright.config.js`. `tests/run.sh repro` does not exist yet.
+
 ---
 
 ## Definition of Done

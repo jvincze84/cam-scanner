@@ -16,8 +16,20 @@ export function numberedFileName(name, n) {
   return name.replace(/(\.pdf)?$/i, `-${n}.pdf`);
 }
 
+export function formatDateTime(date) {
+  return `${datePart(date)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function defaultDocName(date = new Date()) {
-  return `Scan ${datePart(date)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `Scan ${formatDateTime(date)}`;
+}
+
+// nginx autoindex JSON -> [{name, size, date}], PDF files only, newest first.
+export function parseListing(entries) {
+  return entries
+    .filter((e) => e.type === 'file' && /\.pdf$/i.test(e.name))
+    .map((e) => ({ name: e.name, size: e.size, date: new Date(e.mtime) }))
+    .sort((a, b) => b.date - a.date || b.name.localeCompare(a.name));
 }
 
 export function sanitizeFileName(name, fallback = 'scan') {

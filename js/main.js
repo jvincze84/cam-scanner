@@ -13,6 +13,7 @@ import { initCameraView } from './ui/camera-view.js';
 import { initPageEditor } from './ui/page-editor.js';
 import { initExportDialog } from './ui/export-dialog.js';
 import { initDiagnostics } from './ui/diagnostics.js';
+import { initUploads } from './ui/uploads.js';
 
 function report(event, error) {
   log.error(event, error);
@@ -30,6 +31,7 @@ initCameraView();
 initPageEditor();
 initExportDialog();
 initDiagnostics();
+initUploads();
 router.start();
 document.documentElement.dataset.ready = 'true';
 log.info('app.start', { version: APP_VERSION });

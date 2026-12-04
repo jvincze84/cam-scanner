@@ -8,6 +8,9 @@ import { thumbUrl, pendingRotation, releaseAllThumbs } from './thumbs.js';
 import { pickImages } from './importer.js';
 import { confirmDialog } from './confirm.js';
 import { hideToast } from './toast.js';
+import { makeSortable } from './sortable.js';
+
+let sortable;
 
 function tile(page, index) {
   const button = document.createElement('button');
@@ -24,7 +27,7 @@ function tile(page, index) {
   number.className = 'tile-number';
   number.textContent = index + 1;
   button.append(img, number);
-  button.onclick = () => router.show('page', { pageId: page.id });
+  button.onclick = () => sortable.isDragClick() || router.show('page', { pageId: page.id });
   return button;
 }
 
@@ -40,11 +43,13 @@ function scanTile() {
 const openCamera = () => router.show('camera');
 
 function render() {
+  sortable.cancel(); // the tiles are about to be replaced
   const pages = store.getPages();
   $('#doc-name').textContent = pages.length ? store.doc.name : S.appName;
   $('#empty').hidden = pages.length > 0;
   const grid = $('#grid');
   grid.hidden = pages.length === 0;
+  $('#grid-hint').hidden = pages.length < 2;
   grid.replaceChildren(...(pages.length ? [...pages.map(tile), scanTile()] : []));
   $('#home-export').disabled = pages.length === 0;
   $('#menu-new').disabled = pages.length === 0;
@@ -64,6 +69,10 @@ async function newDocument() {
 }
 
 export function initHome() {
+  sortable = makeSortable($('#grid'), {
+    scroller: $('#grid').closest('.content'),
+    onDrop: (pageId, index) => store.movePage(pageId, index - store.indexOf(pageId)),
+  });
   $('#home-scan').onclick = openCamera;
   $('#empty-scan').onclick = openCamera;
   $('#home-import').onclick = () => pickImages();
@@ -77,6 +86,8 @@ export function initHome() {
   document.addEventListener('click', () => setMenu(false));
   $('#menu-new').onclick = newDocument;
   $('#menu-install').onclick = () => pwa.promptInstall();
+  $('#empty-browse').onclick = () => router.show('uploads');
+  $('#menu-uploads').onclick = () => router.show('uploads');
   $('#menu-diagnostics').onclick = () => router.show('diagnostics');
   const updateInstall = () => ($('#menu-install').hidden = !pwa.canInstall());
   pwa.onInstallChange(updateInstall);
@@ -89,5 +100,8 @@ export function initHome() {
   });
 
   store.subscribe(render);
-  router.register('home', { element: $('[data-screen="home"]'), onShow: render, onHide: () => setMenu(false) });
+  router.register('home', { element: $('[data-screen="home"]'), onShow: render, onHide: () => {
+    sortable.cancel();
+    setMenu(false);
+  } });
 }

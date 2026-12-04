@@ -106,3 +106,14 @@ test('7. upload works with a session and is refused when it expired', async ({ p
   await expect(page.locator('#export-status')).toContainText('session has expired');
   await expect(page.locator('[data-banner="session"]')).toBeVisible();
 });
+
+test('8. the file list behind the proxy: works with a session, banner when it expired', async ({ page, context }) => {
+  await signIn(page);
+  await waitForServiceWorker(page);
+  await page.locator('#empty-browse').click();
+  await expect(page.locator('#files-status')).not.toHaveText('Loading…');
+  await context.clearCookies();
+  await page.locator('#files-refresh').click();
+  await expect(page.locator('#files-status')).toHaveText('Your session has expired.');
+  await expect(page.locator('[data-banner="session"]')).toBeVisible();
+});

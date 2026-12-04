@@ -23,6 +23,15 @@ const call = (page, fn) => page.evaluate(async (name) => (await import(new URL('
 export const scenarios = {
   empty: openApp,
   grid3: withPages,
+  dragging: async (page) => {
+    await withPages(page);
+    const box = await tiles(page).first().boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.locator('.tile-ghost').waitFor();
+    const target = await tiles(page).nth(1).boundingBox();
+    await page.mouse.move(target.x + target.width / 2 + 25, target.y + target.height / 2 + 40, { steps: 5 });
+  },
   menu: async (page) => {
     await withPages(page);
     await page.locator('#menu-button').click();
@@ -36,6 +45,16 @@ export const scenarios = {
     await page.locator('#preview[data-rotation]').waitFor();
   },
   'export-dialog': exportDialog,
+  uploads: async (page) => {
+    await openApp(page);
+    await page.evaluate(async () => {
+      for (const name of ['2026-12-04_18-45-39.pdf', 'A rather long file name of an invoice from the electricity company.pdf']) {
+        await fetch(`upload/${encodeURIComponent(name)}`, { method: 'PUT', body: new Uint8Array(183000) });
+      }
+    });
+    await page.locator('#empty-browse').click();
+    await page.locator('#files li').first().waitFor();
+  },
   'export-done': async (page) => {
     await exportDialog(page);
     await page.locator('#export-create').click();
