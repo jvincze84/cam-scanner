@@ -1,0 +1,22 @@
+services:
+  app:
+    build: .
+    image: cam-scanner-pwa:local
+    ports:
+      - "${PORT:-8769}:8080"
+    read_only: true # rehearsal for Kubernetes readOnlyRootFilesystem
+    tmpfs:
+      - /tmp # nginx-unprivileged writes pid/cache here
+    volumes:
+      # Uploaded PDFs. UPLOAD_DIR=/some/host/dir uses a host directory (must be writable by uid 101).
+      - "${UPLOAD_DIR:-uploads}:/data/upload"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      start_interval: 1s
+    restart: unless-stopped
+
+volumes:
+  uploads:

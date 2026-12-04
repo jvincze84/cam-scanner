@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="app-version" content="__VERSION__">
+  <meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101418" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Cam Scanner</title>
+  <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="icon" href="icons/favicon.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <div id="banners"></div>
+
+  <section class="screen" data-screen="home">
+    <header class="bar">
+      <h1 id="doc-name" class="title">Cam Scanner</h1>
+      <button type="button" id="menu-button" class="icon-button" data-str-label="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v.01M12 12v.01M12 19v.01" stroke-width="3"/></svg></button>
+      <div id="menu" class="menu" hidden>
+        <button type="button" id="menu-new" data-str="newDocument"></button>
+        <button type="button" id="menu-install" data-str="installApp" hidden></button>
+        <button type="button" id="menu-diagnostics" data-str="diagnostics"></button>
+      </div>
+    </header>
+    <main class="content">
+      <div id="empty" class="empty">
+        <h2 data-str="emptyTitle"></h2>
+        <p data-str="emptyText"></p>
+        <button type="button" id="empty-scan" class="button primary big"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span data-str="scan"></span></button>
+        <button type="button" id="empty-import" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 17 5-5 4 4 3-3 4 4"/><circle cx="16" cy="9" r="1.5"/></svg><span data-str="importGallery"></span></button>
+      </div>
+      <div id="grid" class="grid" hidden></div>
+      <p class="version">v<span id="version"></span></p>
+    </main>
+    <nav class="toolbar">
+      <button type="button" id="home-scan" class="button primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span data-str="scan"></span></button>
+      <button type="button" id="home-import" class="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 17 5-5 4 4 3-3 4 4"/><circle cx="16" cy="9" r="1.5"/></svg><span data-str="import"></span></button>
+      <button type="button" id="home-export" class="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M12 10v7m-3-3 3 3 3-3"/></svg><span data-str="exportPdf"></span></button>
+    </nav>
+  </section>
+
+  <section class="screen camera" data-screen="camera" hidden>
+    <video id="video" autoplay playsinline muted></video>
+    <div id="flash" class="flash"></div>
+    <div class="camera-top">
+      <button type="button" id="camera-close" class="icon-button" data-str-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <button type="button" id="torch" class="icon-button" data-str-label="torch" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></button>
+    </div>
+    <div id="camera-message" class="camera-message" hidden>
+      <p id="camera-message-text"></p>
+      <div id="camera-fallbacks" class="stack" hidden>
+        <button type="button" id="camera-system" class="button primary" data-str="useSystemCamera"></button>
+        <button type="button" id="camera-import" class="button" data-str="importGallery"></button>
+        <button type="button" id="camera-retry" class="button" data-str="retry"></button>
+      </div>
+    </div>
+    <div class="camera-bottom">
+      <div><button type="button" id="camera-thumb" class="camera-thumb" data-str-label="done" hidden><img alt=""><span id="camera-count">0</span></button></div>
+      <button type="button" id="shutter" class="shutter" data-str-label="shutter" disabled></button>
+      <div><button type="button" id="camera-done" class="button" data-str="done"></button></div>
+    </div>
+  </section>
+
+  <section class="screen" data-screen="page" hidden>
+    <header class="bar">
+      <button type="button" id="page-back" class="icon-button" data-str-label="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-6-6 6 6 6"/></svg></button>
+      <h1 id="page-title" class="title"></h1>
+      <button type="button" id="page-prev" class="icon-button" data-str-label="previousPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+      <button type="button" id="page-next" class="icon-button" data-str-label="nextPage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    </header>
+    <main class="preview-box"><img id="preview" alt=""></main>
+    <nav class="toolbar tools">
+      <button type="button" id="rotate-left" class="tool" data-str-label="rotateLeft"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.5-5.4"/><path d="M7 2.5v4.6h4.6"/></svg><span data-str="labelRotateLeft"></span></button>
+      <button type="button" id="rotate-right" class="tool" data-str-label="rotateRight"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.5-5.4"/><path d="M17 2.5v4.6h-4.6"/></svg><span data-str="labelRotateRight"></span></button>
+      <button type="button" id="move-back" class="tool" data-str-label="moveBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 6-6 6 6 6m8-12-6 6 6 6"/></svg><span data-str="labelMoveBack"></span></button>
+      <button type="button" id="move-forward" class="tool" data-str-label="moveForward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 6 6 6-6 6M5 6l6 6-6 6"/></svg><span data-str="labelMoveForward"></span></button>
+      <button type="button" id="delete" class="tool" data-str-label="deletePage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 4h4M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg><span data-str="labelDelete"></span></button>
+    </nav>
+  </section>
+
+  <section class="screen" data-screen="diagnostics" hidden>
+    <header class="bar">
+      <button type="button" id="diag-back" class="icon-button" data-str-label="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6-6-6 6 6 6"/></svg></button>
+      <h1 class="title" data-str="diagnostics"></h1>
+      <button type="button" id="diag-copy" class="button primary" data-str="copyReport"></button>
+    </header>
+    <main class="content diagnostics">
+      <textarea id="diag-text" readonly hidden></textarea>
+      <div id="diag-content"></div>
+    </main>
+  </section>
+
+  <dialog id="export-dialog" class="dialog">
+    <form id="export-form">
+      <header class="dialog-head">
+        <h2 data-str="exportPdf"></h2>
+        <button type="button" id="export-close" class="icon-button" data-str-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </header>
+      <fieldset class="field">
+        <label for="export-name" data-str="fileName"></label>
+        <input type="text" id="export-name" autocomplete="off" spellcheck="false">
+      </fieldset>
+      <fieldset class="field">
+        <legend data-str="pageSize"></legend>
+        <div class="choices"><label class="choice"><input type="radio" name="pageSize" value="a4" checked><span data-str="pageSizeA4"></span></label><label class="choice"><input type="radio" name="pageSize" value="fit"><span data-str="pageSizeFit"></span></label></div>
+      </fieldset>
+      <fieldset class="field">
+        <legend data-str="quality"></legend>
+        <div class="choices"><label class="choice"><input type="radio" name="quality" value="small"><span data-str="qualitySmall"></span></label><label class="choice"><input type="radio" name="quality" value="standard" checked><span data-str="qualityStandard"></span></label><label class="choice"><input type="radio" name="quality" value="high"><span data-str="qualityHigh"></span></label></div>
+      </fieldset>
+      <p id="export-status" role="status" hidden></p>
+      <div class="actions">
+        <button type="submit" id="export-create" class="button primary" data-str="createPdf"></button>
+        <button type="button" id="export-share" class="button primary" data-str="share" hidden></button>
+        <button type="button" id="export-upload" class="button" data-str="upload" hidden></button>
+        <button type="button" id="export-download" class="button" data-str="download" hidden></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="dialog">
+    <form method="dialog">
+      <p class="confirm-text"></p>
+      <div class="actions">
+        <button class="button" value="cancel"></button>
+        <button class="button danger" value="ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden>
+    <span class="toast-text"></span>
+    <button type="button" class="toast-action"></button>
+  </div>
+
+  <input type="file" id="import-input" accept="image/*" multiple hidden>
+  <input type="file" id="system-camera-input" accept="image/*" capture="environment" hidden>
+</body>
+</html>

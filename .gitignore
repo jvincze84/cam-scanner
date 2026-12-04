@@ -1,0 +1,7 @@
+vendor/
+tests/output/
+tests/fixtures/*.y4m
+tests/repro/*
+!tests/repro/README.md
+tests/node_modules/
+.env

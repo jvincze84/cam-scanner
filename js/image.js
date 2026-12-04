@@ -1,0 +1,92 @@
+// Blob <-> bitmap/canvas helpers.
+import { MAX_STORE_SIDE, THUMB_SIDE, JPEG_QUALITY_STORE } from './config.js';
+import { scaleToFit } from './geometry.js';
+
+// Decodes with EXIF orientation applied. The result has width/height and close().
+export async function loadBitmap(blob) {
+  try {
+    return await createImageBitmap(blob, { imageOrientation: 'from-image' });
+  } catch {
+    // Fallback: <img> decoding (applies EXIF orientation by default).
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const canvas = createCanvas(img.naturalWidth, img.naturalHeight);
+      canvas.getContext('2d').drawImage(img, 0, 0);
+      canvas.close = () => releaseCanvas(canvas);
+      return canvas;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
+export function createCanvas(width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
+export function releaseCanvas(canvas) {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function drawInto(source, width, height) {
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error(`Canvas ${width}x${height} not available`);
+  ctx.fillStyle = '#fff'; // transparent PNGs become white, not black, in JPEG
+  ctx.fillRect(0, 0, width, height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, width, height);
+  return canvas;
+}
+
+// Scales to fit maxSide; halves step-wise for large reductions (sharper).
+export function drawScaled(source, maxSide) {
+  const target = scaleToFit(source.width, source.height, maxSide);
+  let current = source;
+  let w = source.width;
+  let h = source.height;
+  while (w / 2 >= target.width && h / 2 >= target.height) {
+    w = Math.round(w / 2);
+    h = Math.round(h / 2);
+    if (w === target.width && h === target.height) break;
+    const next = drawInto(current, w, h);
+    if (current !== source) releaseCanvas(current);
+    current = next;
+  }
+  const result = drawInto(current, target.width, target.height);
+  if (current !== source) releaseCanvas(current);
+  return result;
+}
+
+export function canvasToJpeg(canvas, quality) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('JPEG encoding failed'))), 'image/jpeg', quality);
+  });
+}
+
+// Any image Blob -> the data of a new page. The result is the immutable "original".
+export async function ingestImage(blob) {
+  const bitmap = await loadBitmap(blob);
+  let canvas;
+  let thumbCanvas;
+  try {
+    canvas = drawScaled(bitmap, MAX_STORE_SIDE);
+    bitmap.close?.();
+    const original = await canvasToJpeg(canvas, JPEG_QUALITY_STORE);
+    thumbCanvas = drawScaled(canvas, THUMB_SIDE);
+    const thumb = await canvasToJpeg(thumbCanvas, 0.85);
+    return { original, thumb, width: canvas.width, height: canvas.height };
+  } finally {
+    bitmap.close?.();
+    if (canvas) releaseCanvas(canvas);
+    if (thumbCanvas) releaseCanvas(thumbCanvas);
+  }
+}
