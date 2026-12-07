@@ -1,4 +1,4 @@
-import { test, expect, openApp, tiles, pageIds, importImages, exportPdf } from './helpers.js';
+import { test, expect, openApp, tiles, pageIds, importImages, exportPdf, pagesReady } from './helpers.js';
 
 test.beforeEach(async ({ page }) => openApp(page));
 
@@ -75,6 +75,8 @@ test('a short click still opens the page, Escape cancels a drag', async ({ page 
 test('touch: a swipe scrolls, a long press drags without scrolling @chromium', async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 600 });
   await importImages(page, ...Array(10).fill('portrait.png'));
+  // Gestures only: background processing during a drag is covered by scanner.spec.js.
+  await pagesReady(page);
   const ids = await pageIds(page);
   const cdp = await context.newCDPSession(page);
   const touch = (type, point) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] });

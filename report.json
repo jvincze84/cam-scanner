@@ -1,0 +1,847 @@
+{
+  "version": "bdc718ece027",
+  "server": {
+    "version": "bdc718ece027",
+    "builtAt": "2026-12-05T12:06:34Z"
+  },
+  "time": "2026-12-05T13:26:47.560Z",
+  "url": "https://cam.tst.vincze.work/",
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+    "userAgentData": {
+      "brands": [
+        {
+          "brand": "Chromium",
+          "version": "158"
+        },
+        {
+          "brand": "Not.A/Brand",
+          "version": "24"
+        },
+        {
+          "brand": "Google Chrome",
+          "version": "158"
+        }
+      ],
+      "mobile": true,
+      "platform": "Android"
+    },
+    "isSecureContext": true,
+    "standalone": true,
+    "screen": "425x917",
+    "viewport": "425x849",
+    "devicePixelRatio": 2.9750001430511475,
+    "colorScheme": "dark"
+  },
+  "layout": {
+    "inner": "425x849",
+    "visualViewport": {
+      "width": 425,
+      "height": 849,
+      "offsetTop": 0,
+      "scale": 1
+    },
+    "body": {
+      "top": 0,
+      "width": 425,
+      "height": 849,
+      "scrollTop": 0
+    },
+    "scroll": "0,0",
+    "units": {
+      "vh": 849,
+      "dvh": 849,
+      "svh": 849,
+      "lvh": 849
+    },
+    "safeArea": {
+      "top": 0,
+      "bottom": 0
+    },
+    "rootFontSize": "16px"
+  },
+  "capabilities": {
+    "getUserMedia": true,
+    "imageCapture": true,
+    "shareFiles": true,
+    "createImageBitmap": {
+      "resize": true,
+      "imageOrientation": true
+    },
+    "offscreenCanvas": true,
+    "serviceWorker": true,
+    "storagePersist": true,
+    "barcodeDetector": true
+  },
+  "camera": {
+    "settings": {
+      "aspectRatio": 0.5625,
+      "colorTemperature": 0,
+      "deviceId": "0d639afa01f729b30154aee99f26e87724e2ad74f71b3ad51dfe23f9a3860038",
+      "exposureCompensation": 0,
+      "exposureMode": "continuous",
+      "exposureTime": 99.99995,
+      "facingMode": "environment",
+      "focusDistance": 0.10000000149011612,
+      "focusMode": "continuous",
+      "frameRate": 30,
+      "groupId": "66cfbc9d923796972b8185f8da9d64c2a6eb75a19301978a2a0a26c014316814",
+      "height": 3840,
+      "iso": 250,
+      "resizeMode": "none",
+      "torch": false,
+      "whiteBalanceMode": "continuous",
+      "width": 2160,
+      "zoom": 1
+    },
+    "capabilities": {
+      "aspectRatio": {
+        "max": 4064,
+        "min": 0.00032808398950131233
+      },
+      "colorTemperature": {
+        "max": 7000,
+        "min": 2850,
+        "step": 50
+      },
+      "deviceId": "0d639afa01f729b30154aee99f26e87724e2ad74f71b3ad51dfe23f9a3860038",
+      "exposureCompensation": {
+        "max": 4,
+        "min": -4,
+        "step": 0.1666666716337204
+      },
+      "exposureMode": [
+        "continuous",
+        "manual"
+      ],
+      "exposureTime": {
+        "max": 3930,
+        "min": 1,
+        "step": 0.1
+      },
+      "facingMode": [
+        "environment"
+      ],
+      "focusDistance": {
+        "max": 17.600749969482422,
+        "min": 0.10000000149011612,
+        "step": 0.009999999776482582
+      },
+      "focusMode": [
+        "manual",
+        "single-shot",
+        "continuous"
+      ],
+      "frameRate": {
+        "max": 30,
+        "min": 0
+      },
+      "groupId": "66cfbc9d923796972b8185f8da9d64c2a6eb75a19301978a2a0a26c014316814",
+      "height": {
+        "max": 3048,
+        "min": 1
+      },
+      "iso": {
+        "max": 12800,
+        "min": 100,
+        "step": 1
+      },
+      "resizeMode": [
+        "none",
+        "crop-and-scale"
+      ],
+      "torch": true,
+      "whiteBalanceMode": [
+        "continuous",
+        "manual"
+      ],
+      "width": {
+        "max": 4064,
+        "min": 1
+      },
+      "zoom": {
+        "max": 8,
+        "min": 1,
+        "step": 0.1
+      }
+    },
+    "focusMode": "continuous",
+    "capturePath": "imagecapture",
+    "captureMs": 697,
+    "photoSize": 5819604,
+    "steadyMs": 1042,
+    "motion": 2.29,
+    "running": false
+  },
+  "pwa": {
+    "serviceWorker": "active",
+    "controlled": true,
+    "controllerScript": "sw.js",
+    "updateError": null,
+    "probe": "online",
+    "probeAt": "2026-12-05T13:26:47.542Z",
+    "installPromptAvailable": false,
+    "standalone": true
+  },
+  "detector": {
+    "state": "ready",
+    "loadMs": 188,
+    "error": null,
+    "lastDetectMs": 224,
+    "lastWarpMs": 99,
+    "lastScore": 0.658,
+    "detects": 22,
+    "warps": 21,
+    "pending": 0,
+    "autoCrop": true,
+    "liveOutline": false
+  },
+  "document": {
+    "pages": 22,
+    "pageSizes": [
+      "1915x3000 r0 1297KB cropped ready",
+      "1915x3000 r0 1799KB cropped ready",
+      "1915x3000 r0 994KB cropped ready",
+      "1915x3000 r0 1819KB cropped ready",
+      "1915x3000 r0 1799KB cropped ready",
+      "1915x3000 r0 1421KB cropped ready",
+      "1688x3000 r0 1464KB cropped ready",
+      "1688x3000 r0 1510KB cropped ready",
+      "1688x3000 r0 1881KB cropped ready",
+      "1688x3000 r0 1616KB cropped ready",
+      "1688x3000 r0 1641KB cropped ready",
+      "1688x3000 r0 1315KB cropped ready",
+      "1688x3000 r0 1962KB cropped ready",
+      "1688x3000 r0 1683KB cropped ready",
+      "1688x3000 r0 1569KB cropped ready",
+      "1688x3000 r0 1932KB cropped ready",
+      "1688x3000 r0 1852KB full ready",
+      "1688x3000 r0 823KB cropped ready",
+      "1688x3000 r0 1671KB cropped ready",
+      "1688x3000 r0 1723KB cropped ready",
+      "2250x3000 r0 1285KB cropped ready",
+      "2250x3000 r0 1103KB cropped ready"
+    ]
+  },
+  "log": [
+    {
+      "time": "2026-12-05T13:25:54.449Z",
+      "level": "info",
+      "event": "app.start",
+      "data": {
+        "version": "bdc718ece027"
+      }
+    },
+    {
+      "time": "2026-12-05T13:25:54.468Z",
+      "level": "info",
+      "event": "probe",
+      "data": {
+        "result": "online"
+      }
+    },
+    {
+      "time": "2026-12-05T13:25:55.451Z",
+      "level": "info",
+      "event": "detector.loading"
+    },
+    {
+      "time": "2026-12-05T13:25:55.639Z",
+      "level": "info",
+      "event": "detector.ready",
+      "data": {
+        "ms": 188,
+        "workerMs": 178
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:09.060Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 393,
+        "candidates": 40,
+        "score": 0.818,
+        "source": "lines",
+        "sharpness": {
+          "energy": 120,
+          "anisotropy": 0.354
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:09.467Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 287,
+        "width": 1586,
+        "height": 2344
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:09.910Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 238,
+        "candidates": 40,
+        "score": 0.747,
+        "source": "lines",
+        "sharpness": {
+          "energy": 141,
+          "anisotropy": 0.402
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:10.361Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 309,
+        "width": 1537,
+        "height": 1989
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:10.696Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 177,
+        "candidates": 40,
+        "score": 0.772,
+        "source": "canny",
+        "sharpness": {
+          "energy": 78,
+          "anisotropy": 0.431
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:11.094Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 265,
+        "width": 1509,
+        "height": 2134
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:11.357Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 139,
+        "candidates": 40,
+        "score": 0.553,
+        "source": "canny",
+        "sharpness": {
+          "energy": 86,
+          "anisotropy": 0.792
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:11.597Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 156,
+        "width": 1758,
+        "height": 1243
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:11.913Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 176,
+        "candidates": 40,
+        "score": 0.71,
+        "source": "canny",
+        "sharpness": {
+          "energy": 121,
+          "anisotropy": 0.239
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:12.198Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 177,
+        "width": 1649,
+        "height": 1837
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:12.467Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 134,
+        "candidates": 23,
+        "score": 0.763,
+        "source": "canny",
+        "sharpness": {
+          "energy": 92,
+          "anisotropy": 0.434
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:12.750Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 193,
+        "width": 1676,
+        "height": 2055
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:13.029Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 136,
+        "candidates": 40,
+        "score": 0.751,
+        "source": "canny",
+        "sharpness": {
+          "energy": 116,
+          "anisotropy": 0.137
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:13.267Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 161,
+        "width": 1574,
+        "height": 1863
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:13.520Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 107,
+        "candidates": 19,
+        "score": 0.75,
+        "source": "canny",
+        "sharpness": {
+          "energy": 82,
+          "anisotropy": 0.873
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:13.841Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 213,
+        "width": 1380,
+        "height": 1876
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:14.164Z",
+      "level": "info",
+      "event": "import.done",
+      "data": {
+        "count": 20,
+        "failed": 0
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:14.165Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 142,
+        "candidates": 40,
+        "score": 0.802,
+        "source": "canny",
+        "sharpness": {
+          "energy": 122,
+          "anisotropy": 0.26
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:14.409Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 147,
+        "width": 1508,
+        "height": 2027
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:14.702Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 135,
+        "candidates": 40,
+        "score": 0.841,
+        "source": "lines",
+        "sharpness": {
+          "energy": 112,
+          "anisotropy": 0.184
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:14.984Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 160,
+        "width": 1561,
+        "height": 2123
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:15.329Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 144,
+        "candidates": 40,
+        "score": 0.631,
+        "source": "lines",
+        "sharpness": {
+          "energy": 109,
+          "anisotropy": 0.189
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:15.621Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 149,
+        "width": 1394,
+        "height": 1619
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:15.882Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 103,
+        "candidates": 31,
+        "score": 0.742,
+        "source": "lines",
+        "sharpness": {
+          "energy": 67,
+          "anisotropy": 0.393
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:16.215Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 188,
+        "width": 1349,
+        "height": 1908
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:16.578Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 162,
+        "candidates": 40,
+        "score": 0.714,
+        "source": "lines",
+        "sharpness": {
+          "energy": 106,
+          "anisotropy": 0.208
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:16.982Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 212,
+        "width": 1431,
+        "height": 2448
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:17.336Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 119,
+        "candidates": 40,
+        "score": 0.58,
+        "source": "lines",
+        "sharpness": {
+          "energy": 81,
+          "anisotropy": 0.403
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:17.650Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 135,
+        "width": 1225,
+        "height": 1733
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:17.980Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 131,
+        "candidates": 40,
+        "score": 0.641,
+        "source": "lines",
+        "sharpness": {
+          "energy": 75,
+          "anisotropy": 0.46
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:18.419Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 276,
+        "width": 1490,
+        "height": 1928
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:19.312Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 389,
+        "candidates": 40,
+        "score": 0.801,
+        "source": "lines",
+        "sharpness": {
+          "energy": 130,
+          "anisotropy": 0.168
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:19.701Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 232,
+        "width": 1431,
+        "height": 2024
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:20.206Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 303,
+        "candidates": 40,
+        "score": null,
+        "source": null,
+        "sharpness": {
+          "energy": 86,
+          "anisotropy": 0.588
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:20.607Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 174,
+        "candidates": 40,
+        "score": 0.617,
+        "source": "sat",
+        "sharpness": {
+          "energy": 56,
+          "anisotropy": 0.181
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:20.905Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 158,
+        "width": 1550,
+        "height": 1670
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:21.239Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 174,
+        "candidates": 40,
+        "score": 0.492,
+        "source": "lines",
+        "sharpness": {
+          "energy": 81,
+          "anisotropy": 0.382
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:21.553Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 181,
+        "width": 1517,
+        "height": 1826
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:21.888Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 163,
+        "candidates": 40,
+        "score": 0.699,
+        "source": "lines",
+        "sharpness": {
+          "energy": 75,
+          "anisotropy": 0.381
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:22.187Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 165,
+        "width": 1380,
+        "height": 1951
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:28.108Z",
+      "level": "info",
+      "event": "camera.start",
+      "data": {
+        "width": 2160,
+        "height": 3840,
+        "facingMode": "environment",
+        "imageCapture": true
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:32.285Z",
+      "level": "info",
+      "event": "camera.capture",
+      "data": {
+        "path": "imagecapture",
+        "ms": 703,
+        "bytes": 6223613,
+        "steadyMs": 1058,
+        "motion": 4.3
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:32.972Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 250,
+        "candidates": 38,
+        "score": 0.668,
+        "source": "lines",
+        "sharpness": {
+          "energy": 117,
+          "anisotropy": 0.709
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:33.286Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 208,
+        "width": 1962,
+        "height": 2071
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:40.963Z",
+      "level": "info",
+      "event": "camera.capture",
+      "data": {
+        "path": "imagecapture",
+        "ms": 697,
+        "bytes": 5819604,
+        "steadyMs": 1042,
+        "motion": 2.29
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:41.604Z",
+      "level": "info",
+      "event": "process.detect",
+      "data": {
+        "ms": 224,
+        "candidates": 9,
+        "score": 0.658,
+        "source": "otsu",
+        "sharpness": {
+          "energy": 85,
+          "anisotropy": 0.867
+        }
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:41.854Z",
+      "level": "info",
+      "event": "process.warp",
+      "data": {
+        "ms": 160,
+        "width": 1488,
+        "height": 2104
+      }
+    },
+    {
+      "time": "2026-12-05T13:26:42.923Z",
+      "level": "info",
+      "event": "camera.stop"
+    }
+  ]
+}

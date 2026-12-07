@@ -1,0 +1,242 @@
+[
+ {
+  "file": "easy-wood-landscape.jpg",
+  "width": 1600,
+  "height": 1200,
+  "difficulty": "easy",
+  "corners": [
+   [
+    530.8,
+    94.6
+   ],
+   [
+    1152.9,
+    149.0
+   ],
+   [
+    1096.3,
+    1107.8
+   ],
+   [
+    420.0,
+    1048.6
+   ]
+  ]
+ },
+ {
+  "file": "easy-grey-portrait.jpg",
+  "width": 1200,
+  "height": 1600,
+  "difficulty": "easy",
+  "corners": [
+   [
+    176.5,
+    368.6
+   ],
+   [
+    811.4,
+    233.7
+   ],
+   [
+    1058.8,
+    1223.9
+   ],
+   [
+    353.3,
+    1373.8
+   ]
+  ]
+ },
+ {
+  "file": "easy-cloth-landscape.jpg",
+  "width": 1600,
+  "height": 1200,
+  "difficulty": "easy",
+  "corners": [
+   [
+    669.9,
+    73.7
+   ],
+   [
+    1238.0,
+    280.5
+   ],
+   [
+    945.1,
+    1131.7
+   ],
+   [
+    347.1,
+    914.0
+   ]
+  ]
+ },
+ {
+  "file": "easy-wood-portrait.jpg",
+  "width": 1200,
+  "height": 1600,
+  "difficulty": "easy",
+  "corners": [
+   [
+    275.4,
+    260.0
+   ],
+   [
+    924.6,
+    260.0
+   ],
+   [
+    981.8,
+    1340.0
+   ],
+   [
+    218.2,
+    1340.0
+   ]
+  ]
+ },
+ {
+  "file": "easy-grey-small-rotated.jpg",
+  "width": 1600,
+  "height": 1200,
+  "difficulty": "easy",
+  "corners": [
+   [
+    498.7,
+    387.4
+   ],
+   [
+    946.9,
+    178.4
+   ],
+   [
+    1275.6,
+    846.0
+   ],
+   [
+    798.8,
+    1068.3
+   ]
+  ]
+ },
+ {
+  "file": "easy-cloth-portrait.jpg",
+  "width": 1200,
+  "height": 1600,
+  "difficulty": "easy",
+  "corners": [
+   [
+    331.0,
+    313.1
+   ],
+   [
+    922.6,
+    396.2
+   ],
+   [
+    829.3,
+    1352.6
+   ],
+   [
+    157.1,
+    1258.1
+   ]
+  ]
+ },
+ {
+  "file": "hard-light-desk.jpg",
+  "width": 1600,
+  "height": 1200,
+  "difficulty": "hard",
+  "corners": [
+   [
+    548.6,
+    85.5
+   ],
+   [
+    1168.4,
+    161.6
+   ],
+   [
+    1078.4,
+    1117.8
+   ],
+   [
+    404.6,
+    1035.1
+   ]
+  ]
+ },
+ {
+  "file": "hard-shadow.jpg",
+  "width": 1200,
+  "height": 1600,
+  "difficulty": "hard",
+  "corners": [
+   [
+    223.9,
+    326.7
+   ],
+   [
+    869.5,
+    258.9
+   ],
+   [
+    1012.0,
+    1269.5
+   ],
+   [
+    294.7,
+    1344.9
+   ]
+  ]
+ },
+ {
+  "file": "hard-corner-outside.jpg",
+  "width": 1600,
+  "height": 1200,
+  "difficulty": "hard",
+  "corners": [
+   [
+    930.3,
+    -164.7
+   ],
+   [
+    1665.5,
+    18.6
+   ],
+   [
+    1413.2,
+    1130.6
+   ],
+   [
+    631.0,
+    935.6
+   ]
+  ]
+ },
+ {
+  "file": "hard-crumpled.jpg",
+  "width": 1200,
+  "height": 1600,
+  "difficulty": "hard",
+  "corners": [
+   [
+    382.5,
+    274.2
+   ],
+   [
+    984.2,
+    380.3
+   ],
+   [
+    850.9,
+    1331.6
+   ],
+   [
+    182.4,
+    1213.8
+   ]
+  ]
+ }
+]

@@ -6,10 +6,16 @@ services:
       - "${PORT:-8769}:8080"
     read_only: true # rehearsal for Kubernetes readOnlyRootFilesystem
     tmpfs:
-      - /tmp # nginx-unprivileged writes pid/cache here
+      - /tmp # nginx-unprivileged writes pid/cache here; also the Drive copy status
+    environment:
+      # Google Drive copy (copy only, never deletes). Off unless the folder id is set and secret/rclone.conf exists.
+      DRIVE_FOLDER_ID: "${DRIVE_FOLDER_ID:-}"
+      DRIVE_REMOTE: "${DRIVE_REMOTE:-gdrive}"
     volumes:
       # Uploaded PDFs. UPLOAD_DIR=/some/host/dir uses a host directory (must be writable by uid 101).
       - "${UPLOAD_DIR:-uploads}:/data/upload"
+      # rclone.conf for the optional Google Drive copy (SPEC §7.3); must be readable by uid 101.
+      - "./secret:/secret:ro"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 30s

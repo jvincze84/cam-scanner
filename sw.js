@@ -3,6 +3,10 @@
 const VERSION = '__VERSION__';
 const CACHE = `cam-scanner-${VERSION}`;
 const PRECACHE = ['__PRECACHE__']; // filled in at image build time
+// opencv.js (~10 MB) is not precached: it is cached on first use in its own cache, named after
+// its checksum, so app updates do not download it again (SPEC §11).
+const OPENCV_URL = new URL('vendor/opencv.js', self.location).href;
+const OPENCV_CACHE = 'cam-scanner-opencv-__OPENCV__';
 const NAV_NETWORK_TIMEOUT_MS = 4000;
 
 function isCacheable(url, res) {
@@ -42,9 +46,11 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       for (const key of await caches.keys()) {
-        if (key.startsWith('cam-scanner-') && key !== CACHE) await caches.delete(key);
+        if (key.startsWith('cam-scanner-') && key !== CACHE && key !== OPENCV_CACHE) await caches.delete(key);
       }
       await self.clients.claim();
+      // The first scanner start may have happened before this worker controlled the page.
+      warmOpencv();
     })(),
   );
 });
@@ -91,11 +97,26 @@ async function asset(request) {
   return res;
 }
 
+async function opencv(request) {
+  const cache = await caches.open(OPENCV_CACHE);
+  const hit = await cache.match(OPENCV_URL);
+  if (hit) return hit;
+  const res = await fetch(request);
+  if (isCacheable(OPENCV_URL, res)) await cache.put(OPENCV_URL, res.clone());
+  return res;
+}
+
+function warmOpencv() {
+  opencv(new Request(OPENCV_URL)).catch(() => {}); // best effort, retried on the next use
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname.endsWith('/version.json')) return; // network only
   if (url.pathname.startsWith(new URL('upload/', self.location).pathname)) return; // user files: never cached
+  if (url.pathname.startsWith(new URL('drive/', self.location).pathname)) return; // Drive copy status: always live
+  if (url.href === OPENCV_URL) return event.respondWith(opencv(request));
   event.respondWith(request.mode === 'navigate' ? navigate(request) : asset(request));
 });

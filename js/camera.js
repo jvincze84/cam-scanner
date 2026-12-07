@@ -16,7 +16,7 @@ let video = null;
 let imageCapture = null;
 let generation = 0;
 let captureQueue = Promise.resolve();
-const info = { settings: null, capabilities: null, capturePath: null, captureMs: null, photoSize: null };
+const info = { settings: null, capabilities: null, focusMode: null, capturePath: null, captureMs: null, photoSize: null };
 
 const CONSTRAINTS = [
   { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
@@ -66,6 +66,8 @@ export async function start(videoElement) {
   const track = stream.getVideoTracks()[0];
   info.settings = track.getSettings?.() ?? null;
   info.capabilities = track.getCapabilities?.() ?? null;
+  await setContinuousFocus(track);
+  if (mine !== generation) return false;
   imageCapture = 'ImageCapture' in window ? new ImageCapture(track) : null;
   log.info('camera.start', {
     width: info.settings?.width,
@@ -74,6 +76,19 @@ export async function start(videoElement) {
     imageCapture: Boolean(imageCapture),
   });
   return true;
+}
+
+// Some Android cameras start in a fixed-focus mode: ask for continuous autofocus when offered.
+async function setContinuousFocus(track) {
+  const modes = info.capabilities?.focusMode;
+  info.focusMode = track.getSettings?.().focusMode ?? null;
+  if (!Array.isArray(modes) || !modes.includes('continuous') || info.focusMode === 'continuous') return;
+  try {
+    await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+    info.focusMode = track.getSettings?.().focusMode ?? 'continuous';
+  } catch (error) {
+    log.warn('camera.focus', error);
+  }
 }
 
 export function stop() {
@@ -119,6 +134,9 @@ function withTimeout(promise, ms) {
   ]).finally(() => clearTimeout(timer));
 }
 
+// Mean absolute difference (0..255) of two consecutive tiny grey frames: how much the picture moves.
+// No waiting before the shot: a "steady shutter" (D28) always ran into its 0.8 s limit on a real
+// phone (the preview's noise counts as motion), and the extra delay made people move (D32).
 async function takeOne() {
   const started = performance.now();
   let blob = null;
@@ -142,6 +160,7 @@ async function takeOne() {
 }
 
 // Captures are serialized: concurrent takePhoto() calls fail on some devices.
+// Resolves with the photo Blob as soon as the picture is taken.
 export function capture() {
   const result = captureQueue.then(takeOne);
   captureQueue = result.catch(() => {});

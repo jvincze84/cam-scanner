@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseListing, numberedFileName, makeFileName, sanitizeFileName, defaultDocName, formatBytes, uid, debounce } from '../../js/util.js';
+import { parseListing, numberedFileName, makeFileName, sanitizeFileName, defaultDocName, formatBytes, parseDriveLine, uid, debounce } from '../../js/util.js';
 
 const date = new Date(2026, 11, 4, 9, 5, 7);
 
@@ -51,4 +51,12 @@ test('debounce runs once with the last arguments', async () => {
   f(2);
   await new Promise((r) => setTimeout(r, 30));
   assert.deepEqual(calls, [2]);
+});
+
+test('parseDriveLine: log lines and the final result', () => {
+  assert.deepEqual(parseDriveLine('INFO  : a.pdf: Copied (new)'), { text: 'INFO  : a.pdf: Copied (new)' });
+  assert.deepEqual(parseDriveLine('::done ok'), { done: true, ok: true, reason: '' });
+  assert.deepEqual(parseDriveLine('::done error rclone failed (exit 1)'), { done: true, ok: false, reason: 'rclone failed (exit 1)' });
+  assert.deepEqual(parseDriveLine('::done error'), { done: true, ok: false, reason: '' });
+  assert.deepEqual(parseDriveLine('x ::done ok'), { text: 'x ::done ok' });
 });

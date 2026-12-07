@@ -32,6 +32,14 @@ export function parseListing(entries) {
     .sort((a, b) => b.date - a.date || b.name.localeCompare(a.name));
 }
 
+// One line of the Drive log (SPEC §7.3): { done: true, ok, reason } for the last line
+// ("::done ok" / "::done error <reason>"), otherwise { text }.
+export function parseDriveLine(line) {
+  const found = /^::done (ok|error)(?: (.*))?$/.exec(line);
+  if (!found) return { text: line };
+  return { done: true, ok: found[1] === 'ok', reason: found[2] ?? '' };
+}
+
 export function sanitizeFileName(name, fallback = 'scan') {
   let base = String(name ?? '')
     .replace(/[\/\\:*?"<>|\u0000-\u001f\u007f]/g, '-')

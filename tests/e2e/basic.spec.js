@@ -1,8 +1,12 @@
-import { test, expect, openApp, tiles, pageIds, thumbSize, openCamera, shoot, importImages, exportPdf, fixture } from './helpers.js';
+import { test, expect, openApp, tiles, pageIds, thumbSize, openCamera, shoot, importImages, exportPdf, fixture, disableAutoCrop } from './helpers.js';
 
 const A4 = [595.28, 841.89];
 
-test.beforeEach(async ({ page }) => openApp(page));
+// Phase 1 behaviour; automatic cropping is covered by scanner.spec.js.
+test.beforeEach(async ({ page }) => {
+  await disableAutoCrop(page);
+  await openApp(page);
+});
 
 test('several photos in a row become pages @camera', async ({ page }) => {
   await shoot(page, 3);
@@ -51,6 +55,50 @@ test('deleting the last page returns to the empty document', async ({ page }) =>
   await expect(page.locator('#empty')).toBeVisible();
   await page.locator('#toast .toast-action').click();
   await expect(tiles(page)).toHaveCount(1);
+});
+
+test('swiping the preview goes to the next / previous page', async ({ page }) => {
+  await importImages(page, 'portrait.png', 'exif6.jpg', 'portrait.png');
+  await tiles(page).first().click();
+  const title = page.locator('#page-title');
+  await expect(title).toHaveText('Page 1 / 3');
+  const box = await page.locator('[data-screen="page"] .preview-box').boundingBox();
+  const y = box.y + box.height / 2;
+  const swipe = async (from, to, dy = 0) => {
+    await page.mouse.move(box.x + box.width * from, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * to, y + dy, { steps: 8 });
+    await page.mouse.up();
+  };
+  await swipe(0.5, 0.55); // a short drag (20 px) is not a swipe
+  await expect(title).toHaveText('Page 1 / 3');
+  await swipe(0.6, 0.65, 150); // mostly vertical: ignored
+  await expect(title).toHaveText('Page 1 / 3');
+  await swipe(0.3, 0.9); // right: no previous page, stays
+  await expect(title).toHaveText('Page 1 / 3');
+  await swipe(0.9, 0.2); // left: next
+  await expect(title).toHaveText('Page 2 / 3');
+  await swipe(0.9, 0.2);
+  await expect(title).toHaveText('Page 3 / 3');
+  await swipe(0.9, 0.2); // last page: stays
+  await expect(title).toHaveText('Page 3 / 3');
+  await swipe(0.2, 0.9); // right: previous
+  await expect(title).toHaveText('Page 2 / 3');
+  expect(await page.locator('#preview').evaluate((img) => img.style.translate)).toBe('');
+});
+
+test('a real touch swipe changes the page @chromium', async ({ page, context }) => {
+  await importImages(page, 'portrait.png', 'portrait.png');
+  await tiles(page).first().click();
+  await expect(page.locator('#page-title')).toHaveText('Page 1 / 2');
+  const box = await page.locator('[data-screen="page"] .preview-box').boundingBox();
+  const cdp = await context.newCDPSession(page);
+  const y = box.y + box.height / 2;
+  const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await touch('touchStart', box.x + box.width * 0.85);
+  for (let i = 1; i <= 10; i++) await touch('touchMove', box.x + box.width * (0.85 - i * 0.06));
+  await touch('touchEnd');
+  await expect(page.locator('#page-title')).toHaveText('Page 2 / 2');
 });
 
 test('export A4: page count, size and orientation', async ({ page }) => {
@@ -181,6 +229,7 @@ test('diagnostics report @camera', async ({ page, context, browserName }) => {
   expect(report.environment.isSecureContext).toBe(true);
   expect(report.camera.settings.width).toBe(1280);
   expect(report.camera.capturePath).toBeTruthy();
+  expect(report.camera.captureMs).toBeGreaterThanOrEqual(0);
   expect(report.pwa.serviceWorker).toBe('active');
   expect(report.pwa.probe).toBe('online');
   expect(report.log.map((e) => e.event)).toContain('camera.capture');
@@ -190,7 +239,9 @@ test('diagnostics report @camera', async ({ page, context, browserName }) => {
 test('camera denied: message and fallbacks', async ({ page }) => {
   await page.addInitScript(() => {
     const deny = () => Promise.reject(new DOMException('denied', 'NotAllowedError'));
-    if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = deny;
+    // The prototype: WebKit loses an own-property override when several init scripts exist.
+    if (window.MediaDevices) MediaDevices.prototype.getUserMedia = deny;
+    else if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = deny;
     else Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: deny } });
   });
   await openApp(page);

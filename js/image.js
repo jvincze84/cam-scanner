@@ -1,6 +1,7 @@
 // Blob <-> bitmap/canvas helpers.
 import { MAX_STORE_SIDE, THUMB_SIDE, JPEG_QUALITY_STORE } from './config.js';
 import { scaleToFit } from './geometry.js';
+import { getDefaultFilter } from './settings.js';
 
 // Decodes with EXIF orientation applied. The result has width/height and close().
 export async function loadBitmap(blob) {
@@ -83,10 +84,52 @@ export async function ingestImage(blob) {
     const original = await canvasToJpeg(canvas, JPEG_QUALITY_STORE);
     thumbCanvas = drawScaled(canvas, THUMB_SIDE);
     const thumb = await canvasToJpeg(thumbCanvas, 0.85);
-    return { original, thumb, width: canvas.width, height: canvas.height };
+    // status 'processing': the processing queue (paper detection) picks the new page up.
+    return { original, thumb, width: canvas.width, height: canvas.height, status: 'processing', filter: getDefaultFilter() };
   } finally {
     bitmap.close?.();
     if (canvas) releaseCanvas(canvas);
     if (thumbCanvas) releaseCanvas(thumbCanvas);
+  }
+}
+
+// [P2] Pixels for the detector / warp: Blob, ImageBitmap, canvas or <video> -> {imageData, scale}.
+// scale = imageData px / source px (divide detected coordinates by it to map them back).
+// options.canvas: a canvas to reuse (live camera frames).
+export async function imageDataFrom(source, maxSide, { canvas: reuse } = {}) {
+  const owned = source instanceof Blob ? await loadBitmap(source) : null;
+  const src = owned ?? source;
+  const width = src.videoWidth || src.width;
+  const height = src.videoHeight || src.height;
+  if (!width || !height) throw new Error('image has no size');
+  const target = scaleToFit(width, height, maxSide);
+  let canvas = reuse;
+  try {
+    if (reuse) {
+      if (reuse.width !== target.width || reuse.height !== target.height) {
+        reuse.width = target.width;
+        reuse.height = target.height;
+      }
+      reuse.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, target.width, target.height);
+    } else {
+      // drawScaled reads source.width, which a <video> does not have.
+      const direct = src.videoWidth || (target.width === width && target.height === height);
+      canvas = direct ? drawInto(src, target.width, target.height) : drawScaled(src, maxSide);
+    }
+    const imageData = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    return { imageData, scale: canvas.width / width };
+  } finally {
+    owned?.close?.();
+    if (canvas && canvas !== reuse) releaseCanvas(canvas);
+  }
+}
+
+export async function imageDataToJpeg(imageData, quality) {
+  const canvas = createCanvas(imageData.width, imageData.height);
+  try {
+    canvas.getContext('2d').putImageData(imageData, 0, 0);
+    return await canvasToJpeg(canvas, quality);
+  } finally {
+    releaseCanvas(canvas);
   }
 }

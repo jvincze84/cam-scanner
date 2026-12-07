@@ -8,6 +8,8 @@
   --accent-text: #ffffff;
   --danger: #b3261e;
   --danger-text: #ffffff;
+  --warn: #f0b429;
+  --warn-text: #2b1d00;
   --toast-bg: #22292f;
   --toast-text: #ffffff;
   --toast-action: #7fe0bc;
@@ -19,6 +21,12 @@
   --torch-on: #ffd54a;
   --backdrop: rgba(0, 0, 0, 0.55);
   --shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  --outline: #34c595; /* detected paper / crop quad */
+  --outline-invalid: #ff5a4f;
+  --crop-bg: #15191d;
+  --crop-shade: rgba(0, 0, 0, 0.55);
+  --handle: #ffffff;
+  --spinner-track: rgba(127, 127, 127, 0.3);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -31,6 +39,8 @@
     --accent-text: #05231a;
     --danger: #ff8a80;
     --danger-text: #3b0704;
+    --warn: #ffd166;
+    --warn-text: #2b1d00;
     --toast-bg: #e8edf2;
     --toast-text: #17202a;
     --toast-action: #0b6e4f;
@@ -139,6 +149,22 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 }
 .tile img { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain; }
 .tile-number { position: absolute; left: 6px; bottom: 6px; min-width: 26px; padding: 1px 7px; border-radius: 13px; background: var(--toast-bg); color: var(--toast-text); font-size: 0.8rem; font-weight: 700; }
+.tile.processing::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--spinner-track);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+  animation: spin 0.9s linear infinite;
+}
+.tile-badge { position: absolute; top: 10px; right: 10px; width: 24px; height: 24px; border-radius: 50%; background: var(--danger); color: var(--danger-text); font-weight: 800; font-size: 0.85rem; line-height: 24px; text-align: center; }
+.tile-badge.warn { background: var(--warn); color: var(--warn-text); }
+@keyframes spin { to { transform: rotate(360deg); } }
 .tile-add { border-style: dashed; border-width: 2px; color: var(--muted); font-weight: 600; }
 /* No iOS callout / text selection on long press: it starts a drag. */
 .grid .tile { -webkit-touch-callout: none; }
@@ -151,7 +177,10 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .version { margin: 16px 0 0; text-align: center; font-size: 0.75rem; color: var(--muted); }
 
 .camera { position: fixed; inset: 0; background: var(--camera-bg); color: var(--camera-text); }
-.camera video { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: var(--camera-bg); }
+.camera-view { position: relative; flex: 1; min-height: 0; }
+.camera video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--camera-bg); }
+.camera-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.camera-overlay polygon { fill: rgba(52, 197, 149, 0.18); stroke: var(--outline); stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: all 0.15s linear; }
 .camera-top {
   position: absolute;
   top: 0;
@@ -182,15 +211,45 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .camera-thumb.busy { border-style: dashed; }
 .camera-message { position: absolute; inset: 80px 20px 130px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .camera-message p { max-width: 34ch; }
+.camera-hold { position: absolute; left: 50%; bottom: 140px; transform: translateX(-50%); margin: 0; padding: 6px 14px; border-radius: 16px; background: var(--camera-control); color: var(--camera-text); font-size: 0.9rem; pointer-events: none; }
+.shutter.capturing { border-color: var(--outline); animation: capturing 0.6s ease-in-out infinite alternate; }
+@keyframes capturing { to { border-color: var(--camera-text); } }
 .stack { display: flex; flex-direction: column; gap: 10px; width: min(100%, 300px); }
 .flash { position: absolute; inset: 0; background: var(--camera-text); opacity: 0; pointer-events: none; }
 .flash.run { animation: flash 0.25s ease-out; }
 @keyframes flash { from { opacity: 0.8; } to { opacity: 0; } }
 
 .preview-box { flex: 1; min-height: 0; position: relative; margin: 12px; }
-.preview-box img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; }
+.preview-box img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; transition: translate 0.15s ease-out; }
+/* Horizontal drags are ours (swipe between pages); vertical panning and pinch stay with the browser. */
+[data-screen="page"] .preview-box { touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.preview-box.swiping img { transition: none; }
 .preview-box img:not([src]) { visibility: hidden; }
+.preview-status { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 16px; background: var(--toast-bg); color: var(--toast-text); font-size: 0.8rem; white-space: nowrap; }
+.preview-status.warn { white-space: normal; width: max-content; max-width: calc(100% - 16px); text-align: center; background: var(--warn); color: var(--warn-text); }
+.preview-status.error { white-space: normal; width: max-content; max-width: calc(100% - 16px); text-align: center; background: var(--danger); color: var(--danger-text); }
+
+.crop-box { position: relative; flex: 1; min-height: 0; padding: 28px; background: var(--crop-bg); touch-action: none; overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.crop-stage { position: absolute; }
+.crop-stage img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.crop-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.crop-shade { fill: var(--crop-shade); stroke: none; } /* the global svg stroke would cover the whole 0..1 viewBox */
+.crop-quad { fill: none; stroke: var(--outline); stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.invalid .crop-quad { stroke: var(--outline-invalid); stroke-dasharray: 8 5; }
+.crop-handle { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border: 3px solid var(--outline); border-radius: 50%; background: var(--handle); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); pointer-events: none; }
+.invalid ~ .crop-handle { border-color: var(--outline-invalid); }
+.crop-handle.active { transform: scale(1.25); }
+.loupe { position: absolute; z-index: 3; width: 120px; height: 120px; border: 3px solid var(--handle); border-radius: 50%; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6); pointer-events: none; }
+.crop-status { position: absolute; left: 12px; right: 12px; bottom: 6px; margin: 0; text-align: center; color: var(--outline-invalid); font-size: 0.85rem; font-weight: 600; }
+[data-screen="crop"] .toolbar .button { padding: 8px 4px; font-size: 0.9rem; }
 .tools { justify-content: space-between; }
+.filters { flex: none; display: flex; gap: 6px; padding: 8px calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left)); overflow-x: auto; background: var(--surface); border-top: 1px solid var(--border); scrollbar-width: none; }
+.filters + .toolbar { border-top: 0; }
+.chip { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--border); border-radius: 18px; background: transparent; color: var(--text); font-size: 0.85rem; }
+.chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+.chip.plain { margin-left: auto; border-color: transparent; color: var(--accent); }
+.chip:disabled { opacity: 0.45; }
+.setting-row select { min-height: 40px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
 .tool { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 52px; padding: 4px 0; border: 0; border-radius: 10px; background: transparent; font-size: 0.75rem; }
 
 .dialog { width: min(100% - 24px, 440px); max-height: calc(100% - 24px); padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
@@ -207,8 +266,22 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .choice input:checked + span { border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .choice input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
 #export-status { margin: 14px 0 0; text-align: center; overflow-wrap: anywhere; }
-.actions { display: flex; gap: 10px; margin-top: 16px; }
-.actions .button { flex: 1; padding-left: 8px; padding-right: 8px; }
+#export-progress { display: block; width: 100%; height: 8px; margin: 10px 0 0; border: 0; border-radius: 4px; background: var(--border); overflow: hidden; appearance: none; -webkit-appearance: none; accent-color: var(--accent); }
+#export-progress[hidden] { display: none; }
+#export-progress::-webkit-progress-bar { background: var(--border); border-radius: 4px; }
+#export-progress::-webkit-progress-value { background: var(--accent); border-radius: 4px; transition: width 0.2s; }
+#export-progress::-moz-progress-bar { background: var(--accent); border-radius: 4px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.actions .button { flex: 1 1 auto; padding-left: 8px; padding-right: 8px; }
+.toggle, .setting-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; min-height: 48px; }
+.toggle > span, .setting-row > span { flex: 1; display: flex; flex-direction: column; }
+.toggle small, .setting-row small { color: var(--muted); font-size: 0.85rem; }
+.toggle input { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 52px; height: 32px; margin: 0; border-radius: 16px; background: var(--border); cursor: pointer; transition: background 0.15s; }
+.toggle input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); transition: transform 0.15s; }
+.toggle input:checked { background: var(--accent); }
+.toggle input:checked::after { transform: translateX(20px); }
+#scanner-state[data-state="unavailable"] { color: var(--danger); }
+#scanner-state[data-state="ready"] { color: var(--accent); }
 
 .toast {
   position: fixed;
@@ -245,9 +318,17 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .diagnostics textarea { width: 100%; height: 40vh; font-family: monospace; font-size: 0.75rem; background: var(--surface); }
 
 .files { display: flex; flex-direction: column; gap: 8px; max-width: 640px; margin: 0 auto; padding: 0; list-style: none; }
-.files li { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
-.files div { flex: 1; min-width: 0; }
+.files li { display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .file-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .file-details { display: block; color: var(--muted); font-size: 0.8rem; }
-.files .button { flex: none; padding: 8px 12px; }
+.file-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.files .button { padding: 8px 12px; }
+.files .button.danger-text { color: var(--danger); border-color: var(--danger); }
 .files-status { text-align: center; color: var(--muted); }
+
+/* Google Drive copy: the log of rclone, as it arrives (SPEC §7.3) */
+.drive-log { box-sizing: border-box; width: 100%; max-height: 38vh; margin: 10px 0 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: 0.72rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.drive-log[hidden] { display: none; }
+.files-drive { max-width: 640px; margin: 0 auto 12px; }
+.files-drive .button { width: 100%; }
+.files-drive[hidden] { display: none; }

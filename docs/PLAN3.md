@@ -10,7 +10,7 @@ Prerequisite: PLAN1 and PLAN2 done. Read `SPEC.md` §6.6, §11, §12.
 
 ## Definition of Done – for the requested parts
 - [ ] A) Documents survive restarts; Library screen (open, rename, delete, export); automatic saving; no more unsaved-pages warnings before reloads.
-- [ ] B) Per-page filter (Original / Enhanced / Grayscale / B&W), "Apply to all", default filter in Settings; export uses the filtered image.
+- [x] B) Per-page filter (Original / Enhanced / Grayscale / B&W), "Apply to all", default filter in Settings; export uses the filtered image.
 - [ ] C) Storage persistence and usage display; update and sign-in reloads lose nothing.
 - [ ] `tests/run.sh` + `tests/run.sh auth` green, screenshots reviewed, `README.md` and `CLAUDE.md` updated, manual checklist handed over.
 
@@ -27,12 +27,12 @@ Prerequisite: PLAN1 and PLAN2 done. Read `SPEC.md` §6.6, §11, §12.
 - [ ] Diagnostics: number of documents/pages, storage estimate.
 - [ ] Tests: create a document → reload → still there (pages, order, rotation, corners); switching between two documents; delete removes the pages from the DB; rename; export from the Library; auth suite: session expired → sign in → the open document is restored.
 
-## B) Filters
-- [ ] Worker: `filter` message type, algorithms of SPEC §6.6.
-- [ ] `processing.js`: produce the `filtered` cache (`processed ?? original` → filter); invalidation per SPEC §5.
-- [ ] Page editor: filter strip with 4 small previews (computed from the thumbnail for speed), "Apply to all pages".
-- [ ] Settings: default filter for new pages (default `original`).
-- [ ] Tests: switching the filter creates `filtered`; `bw` output contains only near-black/white pixels (histogram check); "Apply to all"; export uses the filtered image; screenshot of the filter strip.
+## B) Filters – done 2026-12-05 as part of PLAN2 round 3 (SPEC §6.6, D31)
+- [x] Worker: `filter` message type, algorithms of SPEC §6.6.
+- [x] `processing.js`: produce the `filtered` cache (`processed ?? original` → filter); invalidation per SPEC §5.
+- [x] Page editor: filter chips (text, no previews – D31), "All pages".
+- [x] Settings: default filter for new pages (default `enhance`, D31).
+- [x] Tests: `scanner.spec.js` 10 (shadow gone, B&W histogram, All pages, default setting); export goes through `renderPage` (filtered first); screenshot `editor-filter`.
 
 ## C) Offline polish
 - [ ] `navigator.storage.persist()` on first save; usage in Settings.

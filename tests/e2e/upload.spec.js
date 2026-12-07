@@ -34,7 +34,26 @@ test.describe(() => {
   });
 });
 
-test('the upload location: list, read and add PDF files, nothing else @chromium', async ({ request }, info) => {
+test('upload shows a progress bar on a slow connection @chromium', async ({ page, context }, info) => {
+  const name = `progress-${info.project.name}-${Date.now()}`;
+  await createPdf(page, name);
+  await expect(page.locator('#export-status')).toContainText(/KB|MB/, { timeout: 30000 }); // PDF ready
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Network.enable');
+  // ~40 KB/s: the PDF of two pages takes a few seconds.
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: -1, uploadThroughput: 40 * 1024 });
+  await page.locator('#export-upload').click();
+  const bar = page.locator('#export-progress');
+  await expect(bar).toBeVisible();
+  await expect.poll(() => bar.evaluate((b) => b.value), { timeout: 15000 }).toBeGreaterThan(0.2);
+  expect(await bar.evaluate((b) => b.value)).toBeLessThan(1);
+  await expect(page.locator('#export-status')).toContainText(/Uploading… \d+ % of/);
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await expect(page.locator('#export-status')).toHaveText(`Uploaded to the server as ${name}.pdf`, { timeout: 30000 });
+  await expect(bar).toBeHidden();
+});
+
+test('the upload location: list, read, add and delete PDF files, nothing else @chromium', async ({ request }, info) => {
   const name = `upload/api-${info.project.name}-${Date.now()}.pdf`;
   expect((await request.put(name, { data: 'x' })).status()).toBe(201);
   expect((await request.put(name, { data: 'y' })).status()).toBe(409);
@@ -43,11 +62,15 @@ test('the upload location: list, read and add PDF files, nothing else @chromium'
   expect(file.headers()).toMatchObject({ 'content-type': 'application/pdf', 'content-disposition': 'attachment', 'cache-control': 'no-store' });
   const listing = await (await request.get('upload/')).json();
   expect(listing.map((e) => `upload/${e.name}`)).toContain(name);
-  expect((await request.delete(name)).ok()).toBe(false);
   for (const bad of ['upload/a.html', 'upload/.hidden.pdf', 'upload/sub/a.pdf', 'upload/..%2Fa.pdf', 'js/a.pdf', 'upload/']) {
     expect((await request.put(bad, { data: 'x' })).ok(), bad).toBe(false);
   }
-  expect((await request.delete('upload/')).ok()).toBe(false);
+  for (const bad of ['upload/', 'upload/sub/a.pdf', 'js/main.js', 'index.html']) {
+    expect((await request.delete(bad)).ok(), bad).toBe(false);
+  }
+  expect((await request.delete(name)).status()).toBe(204);
+  expect((await request.get(name)).status()).toBe(404);
+  expect((await request.delete(name)).status()).toBe(404);
 });
 
 test.describe(() => {
@@ -81,6 +104,24 @@ test('browse the uploaded files and download one', async ({ page }, info) => {
   await expect(page.locator('#grid .tile[data-page-id]')).toHaveCount(2);
 });
 
+test('delete an uploaded file, only after confirmation', async ({ page }, info) => {
+  const name = `delete ${info.project.name} #3 ${Date.now()}.pdf`;
+  await openApp(page);
+  await page.evaluate((n) => fetch(`upload/${encodeURIComponent(n)}`, { method: 'PUT', body: 'x' }), name);
+  await page.locator('#empty-browse').click();
+  const row = page.locator('#files li', { hasText: name });
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.locator('#confirm-dialog')).toContainText(name);
+  await page.locator('#confirm-dialog [value="cancel"]').click();
+  await expect(row).toBeVisible();
+  expect(await readFile(`/uploads/${name}`, 'utf8')).toBe('x');
+
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await page.locator('#confirm-dialog [value="ok"]').click();
+  await expect(row).toHaveCount(0);
+  await expect(readFile(`/uploads/${name}`)).rejects.toThrow('ENOENT');
+});
+
 test('the file list is never cached by the service worker @chromium', async ({ page }) => {
   await openApp(page);
   await waitForServiceWorker(page);
@@ -90,7 +131,7 @@ test('the file list is never cached by the service worker @chromium', async ({ p
   await page.evaluate((n) => fetch(`upload/${n}`, { method: 'PUT', body: 'x' }), name);
   await page.locator('#files-refresh').click();
   await expect(page.locator('#files li', { hasText: name })).toBeVisible();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#files li', { hasText: name }).locator('button').click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#files li', { hasText: name }).getByRole('button', { name: 'Download' }).click()]);
   expect(download.suggestedFilename()).toBe(name);
   expect((await cacheEntries(page)).filter((e) => e.url.startsWith('/upload/'))).toEqual([]);
 });

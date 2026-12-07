@@ -25,6 +25,23 @@ export { expect };
 
 export const fixture = (name) => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
 
+// Phase 1 behaviour: pages are neither cropped nor filtered automatically (exact sizes and
+// colours in assertions, no OpenCV load).
+// try: about:blank has no localStorage, and a throwing init script stops the others in WebKit.
+export const disableAutoCrop = (page) =>
+  page.addInitScript(() => {
+    try {
+      localStorage.setItem('autoCrop', '0');
+      localStorage.setItem('filter', 'original');
+    } catch {
+      // not the app's origin
+    }
+  });
+
+// Resolves when the background processing (detect + warp) of every page is done.
+export const pagesReady = (page) =>
+  expect(page.locator('#grid .tile.processing')).toHaveCount(0, { timeout: 30000 });
+
 export async function openApp(page, url = './') {
   await page.goto(url);
   await page.locator('html[data-ready]').waitFor();
@@ -55,14 +72,16 @@ export async function shoot(page, count) {
 export async function importImages(page, ...names) {
   const before = await tiles(page).count();
   await page.locator('#import-input').setInputFiles(names.map(fixture));
-  await expect(tiles(page)).toHaveCount(before + names.length);
+  // Decoding is slow in WebKit while other tests compile OpenCV in parallel.
+  await expect(tiles(page)).toHaveCount(before + names.length, { timeout: 5000 + names.length * 1500 });
 }
 
 export async function exportPdf(page, { pageSize = 'a4' } = {}) {
   await page.locator('#home-export').click();
   await page.locator(`input[name="pageSize"][value="${pageSize}"]`).check({ force: true });
   await page.locator('#export-create').click();
-  await expect(page.locator('#export-download')).toBeVisible();
+  // The export waits for background processing (OpenCV load + detection) to finish (D25).
+  await expect(page.locator('#export-download')).toBeVisible({ timeout: 20000 });
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export-download').click()]);
   const pdf = await PDFDocument.load(await readFile(await download.path()));
   return { name: download.suggestedFilename(), pdf, sizes: pdf.getPages().map((p) => p.getSize()) };

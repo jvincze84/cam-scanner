@@ -4,3 +4,4 @@ docs/
 .env
 vendor/
 *.md
+secret/
