@@ -304,6 +304,30 @@ const imageStats = (page, key, index = 0) =>
     { key, index },
   );
 
+// Brightness percentiles (grey) of a box of the filtered page: x0, y0, x1, y1 relative.
+const boxPercentiles = (page, [x0, y0, x1, y1]) =>
+  page.evaluate(
+    async ({ x0, y0, x1, y1 }) => {
+      const { store } = await import(new URL('js/store.js', location.href).href);
+      const bmp = await createImageBitmap(store.getPages()[0].filtered);
+      const c = new OffscreenCanvas(bmp.width, bmp.height);
+      const g = c.getContext('2d');
+      g.drawImage(bmp, 0, 0);
+      const { width: w, height: h } = c;
+      const d = g.getImageData(0, 0, w, h).data;
+      const v = [];
+      for (let y = Math.round(y0 * h); y < y1 * h; y += 2)
+        for (let x = Math.round(x0 * w); x < x1 * w; x += 2) {
+          const i = (y * w + x) * 4;
+          v.push((d[i] * 3 + d[i + 1] * 6 + d[i + 2]) / 10);
+        }
+      v.sort((a, b) => a - b);
+      const at = (q) => Math.round(v[Math.floor(v.length * q)]);
+      return { p10: at(0.1), p30: at(0.3), p50: at(0.5), p90: at(0.9) };
+    },
+    { x0, y0, x1, y1 },
+  );
+
 const pageFilter = (page, index = 0) =>
   page.evaluate(async (i) => {
     const p = (await import(new URL('js/store.js', location.href).href)).store.getPages()[i];
@@ -343,6 +367,28 @@ test('10. filters: Enhanced (default) removes the shadow, B&W, apply to all, def
   await importImages(page, PAPER);
   await pagesReady(page);
   expect(await pageFilter(page, 2)).toEqual({ filter: 'gray', filtered: true, status: 'ready' });
+});
+
+test('10b. Enhanced keeps a grey header box with white lettering (print, not shadow – D36)', async ({ page }) => {
+  await importImages(page, 'detect/hard-header-box.jpg');
+  await pagesReady(page);
+  expect(await pageFilter(page)).toEqual({ filter: 'enhance', filtered: true, status: 'ready' });
+  const box = await boxPercentiles(page, [0.08, 0.06, 0.92, 0.19]);
+  const paper = await boxPercentiles(page, [0.955, 0.3, 0.99, 0.6]);
+  expect(paper.p50).toBeGreaterThan(240);
+  expect(box.p50 / paper.p50).toBeLessThan(0.93); // still grey
+  expect(box.p50 - box.p10).toBeLessThan(15); // evenly grey, not whitened in patches
+  expect(box.p90 - box.p50).toBeGreaterThan(15); // the lettering stays lighter
+});
+
+test('10c. Enhanced removes a faint shadow over dense text (not taken for a printed fill – D36)', async ({ page }) => {
+  await importImages(page, 'detect/hard-faint-shadow.jpg');
+  await pagesReady(page);
+  expect(await pageFilter(page)).toEqual({ filter: 'enhance', filtered: true, status: 'ready' });
+  const lit = await boxPercentiles(page, [0.75, 0.03, 0.95, 0.2]);
+  const shaded = await boxPercentiles(page, [0.03, 0.78, 0.25, 0.97]);
+  expect(lit.p90).toBeGreaterThan(240);
+  expect(shaded.p90 / lit.p90).toBeGreaterThan(0.98);
 });
 
 test('11. "Hold still" shows until the camera has the picture @camera', async ({ page }) => {

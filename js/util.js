@@ -11,10 +11,14 @@ export function makeFileName(date = new Date()) {
   return `${datePart(date)}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}.pdf`;
 }
 
-// "a.pdf", 2 -> "a-2.pdf"
+// "a.pdf", 2 -> "a-2.pdf"; "a.zip", 2 -> "a-2.zip"
 export function numberedFileName(name, n) {
-  return name.replace(/(\.pdf)?$/i, `-${n}.pdf`);
+  const ext = /\.(pdf|zip)$/i.exec(name)?.[1].toLowerCase() ?? 'pdf';
+  return name.replace(/(\.(pdf|zip))?$/i, `-${n}.${ext}`);
 }
+
+// "a.pdf" -> "a.zip": the editable copy of a document has the PDF's name (SPEC §7.4).
+export const archiveName = (pdfName) => pdfName.replace(/(\.pdf)?$/i, '.zip');
 
 export function formatDateTime(date) {
   return `${datePart(date)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
@@ -24,12 +28,22 @@ export function defaultDocName(date = new Date()) {
   return `Scan ${formatDateTime(date)}`;
 }
 
-// nginx autoindex JSON -> [{name, size, date}], PDF files only, newest first.
+// nginx autoindex JSON -> [{name, size, date, zip}], newest first. One row per document: its PDF,
+// with zip = {name, size} of the editable copy of the same name (or null); a ZIP without a PDF is
+// a row of its own (name = the ZIP, zip = itself). Other files are ignored.
 export function parseListing(entries) {
-  return entries
-    .filter((e) => e.type === 'file' && /\.pdf$/i.test(e.name))
-    .map((e) => ({ name: e.name, size: e.size, date: new Date(e.mtime) }))
-    .sort((a, b) => b.date - a.date || b.name.localeCompare(a.name));
+  const files = entries.filter((e) => e.type === 'file' && /\.(pdf|zip)$/i.test(e.name));
+  const base = (name) => name.replace(/\.(pdf|zip)$/i, '');
+  const zips = new Map(files.filter((e) => /\.zip$/i.test(e.name)).map((e) => [base(e.name), e]));
+  const rows = files
+    .filter((e) => /\.pdf$/i.test(e.name))
+    .map((e) => {
+      const zip = zips.get(base(e.name));
+      zips.delete(base(e.name));
+      return { name: e.name, size: e.size, date: new Date(e.mtime), zip: zip ? { name: zip.name, size: zip.size } : null };
+    });
+  for (const zip of zips.values()) rows.push({ name: zip.name, size: zip.size, date: new Date(zip.mtime), zip: { name: zip.name, size: zip.size } });
+  return rows.sort((a, b) => b.date - a.date || b.name.localeCompare(a.name));
 }
 
 // One line of the Drive log (SPEC §7.3): { done: true, ok, reason } for the last line

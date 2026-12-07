@@ -70,7 +70,7 @@ export const scenarios = {
   uploads: async (page) => {
     await openApp(page);
     await page.evaluate(async () => {
-      for (const name of ['2026-12-04_18-45-39.pdf', 'A rather long file name of an invoice from the electricity company.pdf']) {
+      for (const name of ['2026-12-04_18-45-39.pdf', '2026-12-04_18-45-39.zip', 'A rather long file name of an invoice from the electricity company.pdf']) {
         await fetch(`upload/${encodeURIComponent(name)}`, { method: 'PUT', body: new Uint8Array(183000) });
       }
     });
@@ -94,7 +94,7 @@ export const scenarios = {
   },
   // Google Drive copy (SPEC §7.3): the server side is answered by the scenario.
   'export-drive-log': async (page) => {
-    await mockDrive(page, ['Uploading 2026-12-06_18-07-21.pdf to the server…', 'On the server as 2026-12-06_18-07-21.pdf.', 'Copying 2026-12-06_18-07-21.pdf to Google Drive…', 'INFO  : 2026-12-06_18-07-21.pdf: Copied (new)', 'INFO  :  753.5 KiB / 753.5 KiB, 100%, 753.5 KiB/s, ETA 0s', '::done ok']);
+    await mockDrive(page, ['Uploading 2026-12-06_18-07-21.pdf and 2026-12-06_18-07-21.zip to the server…', 'On the server as 2026-12-06_18-07-21.pdf and 2026-12-06_18-07-21.zip.', 'Copying 2026-12-06_18-07-21.pdf to Google Drive…', 'INFO  : 2026-12-06_18-07-21.pdf: Copied (new)', 'INFO  :  753.5 KiB / 753.5 KiB, 100%, 753.5 KiB/s, ETA 0s', '::done ok']);
     await exportDialog(page);
     await page.locator('#export-create').click();
     await page.locator('#export-drive:not([hidden])').waitFor();
@@ -113,6 +113,25 @@ export const scenarios = {
     await page.locator('#files li').first().waitFor();
     await page.locator('#files-sync').click();
     await page.locator('#files-sync-status', { hasText: 'on Google Drive now' }).waitFor();
+  },
+  // Import of an editable copy on a slow connection: the progress inside the row (SPEC §7.4).
+  'uploads-importing': async (page) => {
+    await openApp(page);
+    await page.evaluate(async () => {
+      const { createZip } = await import(new URL('js/zip.js', location.href).href);
+      const doc = { format: 'cam-scanner-document', version: 1, pages: [{ file: 'page-001.jpg' }] };
+      const zip = await createZip([{ name: 'document.json', data: JSON.stringify(doc) }, { name: 'page-001.jpg', data: new Uint8Array(400000) }]);
+      for (const [name, body] of [['2026-12-07_14-04-12.pdf', new Uint8Array(183000)], ['2026-12-07_14-04-12.zip', zip]]) {
+        await fetch(`upload/${encodeURIComponent(name)}`, { method: 'PUT', body });
+      }
+    });
+    await page.locator('#empty-browse').click();
+    const row = page.locator('#files li', { hasText: '2026-12-07_14-04-12.pdf' });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 40 * 1024, uploadThroughput: -1 });
+    await row.getByRole('button', { name: 'Import' }).click();
+    await page.waitForFunction(() => document.querySelector('#files progress')?.value > 0.25, null, { timeout: 30000 });
   },
   camera: async (page) => {
     await openApp(page);

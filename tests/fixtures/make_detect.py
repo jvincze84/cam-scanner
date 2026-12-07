@@ -13,14 +13,25 @@ from PIL import Image, ImageDraw, ImageFilter
 A4 = math.sqrt(2)
 
 
-def flat_paper(width, seed, crumpled=False):
+def flat_paper(width, seed, crumpled=False, fill=False):
     rnd = random.Random(seed)
     height = int(width * A4)
     img = Image.new("RGB", (width, height), (242, 242, 238))
     d = ImageDraw.Draw(img)
     m = width // 10
-    d.rectangle([m, m, m + width // 2, m + width // 22], fill=(35, 35, 40))  # heading
-    y = m + width // 8
+    if fill:  # a light grey header box with white lettering (D36: print, not a shadow)
+        d.rectangle([m // 2, m // 2, width - m // 2, m // 2 + width // 4], fill=(200, 200, 196))
+        for row, (size, length) in enumerate([(width // 30, 0.55), (width // 30, 0.7), (width // 60, 0.6), (width // 60, 0.5)]):
+            y0 = m + row * width // 18
+            x = m
+            while x < m + length * width:
+                word = rnd.randint(width // 30, width // 8)
+                d.rectangle([x, y0, x + word, y0 + size], fill=(250, 250, 248))
+                x += word + width // 40
+        y = m // 2 + width // 4 + width // 20
+    else:
+        d.rectangle([m, m, m + width // 2, m + width // 22], fill=(35, 35, 40))  # heading
+        y = m + width // 8
     while y < height - m:
         x = m
         if rnd.random() < 0.12:  # paragraph break
@@ -105,6 +116,18 @@ def shadow(photo, seed):
     return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
 
 
+def corner_shadow(photo, quad):
+    """A faint soft shadow entering the sheet at its bottom-left corner (a hand / the phone)."""
+    w, h = photo.size
+    arr = np.asarray(photo).astype(np.float32)
+    yy, xx = np.mgrid[0:h, 0:w]
+    bl = quad[3]
+    dist = np.hypot(xx - bl[0], yy - bl[1]) / w
+    factor = 1 - 0.14 / (1 + np.exp((dist - 0.35) / 0.06))
+    arr *= factor[..., None]
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+
+
 def camera(photo, seed):
     r = np.random.default_rng(seed)
     photo = photo.filter(ImageFilter.GaussianBlur(0.8))
@@ -124,6 +147,8 @@ CASES = [
     ("hard-shadow", 1200, 1600, "grey", "hard", dict(size=0.85, angle=-6, tilt=0.1), {"shadow": True}),
     ("hard-corner-outside", 1600, 1200, "wood", "hard", dict(size=0.95, angle=14, tilt=0.06, shift=(360, -120)), {}),
     ("hard-crumpled", 1200, 1600, "grey", "hard", dict(size=0.8, angle=10, tilt=0.1), {"crumpled": True}),
+    ("hard-header-box", 1200, 1600, "cloth", "hard", dict(size=0.8, angle=-4, tilt=0.08), {"fill": True}),
+    ("hard-faint-shadow", 1200, 1600, "cloth", "hard", dict(size=0.8, angle=3, tilt=0.08), {"corner_shadow": True}),
 ]
 
 
@@ -132,9 +157,11 @@ def main():
     for i, (name, w, h, bg, difficulty, qargs, extra) in enumerate(CASES):
         photo = background(w, h, bg, seed=100 + i)
         quad = paper_quad(w, h, **qargs)
-        place(photo, flat_paper(900, seed=200 + i, crumpled=extra.get("crumpled", False)), quad)
+        place(photo, flat_paper(900, seed=200 + i, crumpled=extra.get("crumpled", False), fill=extra.get("fill", False)), quad)
         if extra.get("shadow"):
             photo = shadow(photo, seed=i)
+        if extra.get("corner_shadow"):
+            photo = corner_shadow(photo, quad)
         photo = camera(photo, seed=300 + i)
         photo.save(f"detect/{name}.jpg", quality=82, optimize=True)
         meta.append({"file": f"{name}.jpg", "width": w, "height": h, "difficulty": difficulty,

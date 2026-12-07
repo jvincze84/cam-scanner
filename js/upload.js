@@ -1,5 +1,6 @@
-// PDFs on the server: upload (nginx WebDAV PUT), list, download and delete (SPEC §7.1, §7.2).
-import { numberedFileName, parseListing, parseDriveLine } from './util.js';
+// Files on the server (PDFs and their editable copies, ZIP): upload (nginx WebDAV PUT), list,
+// download and delete (SPEC §7.1, §7.2, §7.4).
+import { numberedFileName, archiveName, parseListing, parseDriveLine } from './util.js';
 import { log } from './log.js';
 import { DRIVE_POLL_MS, DRIVE_RUN_TIMEOUT_MS, DRIVE_POLL_FAILURES } from './config.js';
 
@@ -41,23 +42,44 @@ async function sessionLost() {
   }
 }
 
-// Resolves to the name the file got on the server (existing files are never overwritten).
-// onProgress(loaded, total) in bytes, for every attempt.
-export async function uploadFile(file, { onProgress } = {}) {
+// One PUT: true = stored, false = the name is taken (409); anything else throws UploadError.
+async function putOnce(name, blob, onProgress) {
+  const res = await put(`upload/${encodeURIComponent(name)}`, blob, onProgress);
+  // Only these mean "stored": a login page answered with 200 must not count.
+  if (!res.redirected && (res.status === 201 || res.status === 204)) return true;
+  if (!res.redirected && res.status === 409) return false;
+  log.warn('upload.rejected', { status: res.status, redirected: res.redirected });
+  if (res.redirected || res.status === 401 || res.status === 403) throw new UploadError('auth', res.status);
+  if (res.status === 0) throw new UploadError((await sessionLost()) ? 'auth' : 'offline');
+  throw new UploadError(res.status === 413 ? 'too-large' : 'server', res.status);
+}
+
+// Uploads the PDF and, if given, the editable copy (ZIP, SPEC §7.4) under the same name:
+// "a.pdf" + "a.zip". Existing files are never overwritten: a taken name of either file moves both
+// to "a-2", "a-3"… Resolves to the PDF's name on the server. onProgress(loaded, total) in bytes,
+// over both files. If the ZIP fails, the PDF just stored is deleted again (best effort), so a retry
+// does not leave a PDF without its copy.
+export async function uploadDocument(pdf, zip = null, { onProgress } = {}) {
+  const total = pdf.size + (zip?.size ?? 0);
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const name = attempt === 1 ? file.name : numberedFileName(file.name, attempt);
-    onProgress?.(0, file.size);
-    const res = await put(`upload/${encodeURIComponent(name)}`, file, onProgress);
-    // Only these mean "stored": a login page answered with 200 must not count.
-    if (!res.redirected && (res.status === 201 || res.status === 204)) {
-      log.info('upload.done', { bytes: file.size, attempt });
-      return name;
+    const name = attempt === 1 ? pdf.name : numberedFileName(pdf.name, attempt);
+    onProgress?.(0, total);
+    if (!(await putOnce(name, pdf, (loaded) => onProgress?.(loaded, total)))) continue;
+    if (zip) {
+      let stored;
+      try {
+        stored = await putOnce(archiveName(name), zip, (loaded) => onProgress?.(pdf.size + loaded, total));
+      } catch (error) {
+        await deleteUpload(name).catch(() => {});
+        throw error;
+      }
+      if (!stored) {
+        await deleteUpload(name).catch(() => {}); // a ZIP of that name is left over: next number
+        continue;
+      }
     }
-    if (!res.redirected && res.status === 409) continue; // the name is taken
-    log.warn('upload.rejected', { status: res.status, redirected: res.redirected });
-    if (res.redirected || res.status === 401 || res.status === 403) throw new UploadError('auth', res.status);
-    if (res.status === 0) throw new UploadError((await sessionLost()) ? 'auth' : 'offline');
-    throw new UploadError(res.status === 413 ? 'too-large' : 'server', res.status);
+    log.info('upload.done', { bytes: total, attempt, zip: Boolean(zip) });
+    return name;
   }
   throw new UploadError('server', 409);
 }
@@ -85,10 +107,26 @@ export async function listUploads() {
   return parseListing(await res.json());
 }
 
-export async function fetchUpload(name) {
-  const res = await get(encodeURIComponent(name), 'application/pdf');
+// onProgress(loaded, total) in bytes while the body arrives; total from Content-Length, else the
+// size from the listing (sizeHint), else 0 (unknown).
+export async function fetchUpload(name, { onProgress, sizeHint = 0 } = {}) {
+  const type = /\.zip$/i.test(name) ? 'application/zip' : 'application/pdf';
+  const res = await get(encodeURIComponent(name), type);
   try {
-    return await res.blob();
+    if (!onProgress || !res.body) return await res.blob();
+    const total = Number(res.headers.get('content-length')) || sizeHint;
+    const reader = res.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    onProgress(0, total);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded += value.length;
+      onProgress(loaded, Math.max(total, loaded));
+    }
+    return new Blob(chunks, { type });
   } catch (error) {
     log.warn('files.network', error);
     throw new UploadError('offline');

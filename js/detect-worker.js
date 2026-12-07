@@ -189,7 +189,7 @@ function sideSupport(points, grads, width, height, samples = SUPPORT_SAMPLES) {
 // background and never closes into one contour.
 const LINES_PER_GROUP = 8;
 const LINE_MAX_TILT = 30; // degrees from the photo axes (perspective of a sheet seen from above)
-function lineCandidates(edges, width, height, out, track, keep) {
+function lineCandidates(edges, median, width, height, out, track, keep) {
   const short = Math.min(width, height);
   const segs = track(new cv.Mat());
   cv.HoughLinesP(edges, segs, 1, Math.PI / 180, Math.round(short * 0.15), short * 0.2, Math.max(width, height) * 0.02);
@@ -214,7 +214,11 @@ function lineCandidates(edges, width, height, out, track, keep) {
     if (!same) group.push(line);
     else if (len > same.len) Object.assign(same, line);
   }
-  const pick = (g) => g.sort((a, b) => b.len - a.len).slice(0, LINES_PER_GROUP);
+  // Longest first, weighted by the brightness step across the line: a sheet edge separates paper
+  // from background, the edges of text blocks (median map) have paper on both sides and would
+  // otherwise crowd the real top / bottom edge out of the few kept lines (D35).
+  for (const l of [...groups.h, ...groups.v]) l.weight = l.len * Math.min(1, Math.max(LINE_MIN_WEIGHT, lineStep(l, median, width, height) / LINE_FULL_STEP));
+  const pick = (g) => g.sort((a, b) => b.weight - a.weight).slice(0, LINES_PER_GROUP);
   const hs = pick(groups.h);
   const vs = pick(groups.v);
   if (keep) {
@@ -238,6 +242,27 @@ function lineCandidates(edges, width, height, out, track, keep) {
       }
     }
   }
+}
+
+// Median brightness difference between the two sides of a segment, a few % of the photo away.
+const LINE_FULL_STEP = 40;
+const LINE_MIN_WEIGHT = 0.3;
+function lineStep(l, median, width, height) {
+  const off = Math.max(3, Math.round(Math.hypot(width, height) * 0.02));
+  const nx = -(l.y2 - l.y1) / (l.len || 1);
+  const ny = (l.x2 - l.x1) / (l.len || 1);
+  const md = median.data;
+  const at = (x, y) => md[Math.min(height - 1, Math.max(0, Math.round(y))) * width + Math.min(width - 1, Math.max(0, Math.round(x)))];
+  const a = [];
+  const b = [];
+  for (let s = 1; s < 16; s++) {
+    const px = l.x1 + ((l.x2 - l.x1) * s) / 16;
+    const py = l.y1 + ((l.y2 - l.y1) * s) / 16;
+    a.push(at(px + nx * off, py + ny * off));
+    b.push(at(px - nx * off, py - ny * off));
+  }
+  const mid = (v) => v.sort((p, q) => p - q)[v.length >> 1];
+  return Math.abs(mid(a) - mid(b));
 }
 
 function distanceToLine(l, x, y) {
@@ -282,6 +307,8 @@ function sideContrast(points, median, texture, sat, width, height) {
     const inT = [];
     const outT = [];
     const inS = [];
+    const inX = [];
+    const inL = [];
     for (let s = 1; s < 24; s++) {
       const t = 0.1 + (0.8 * s) / 24;
       const px = a[0] + (b[0] - a[0]) * t;
@@ -289,6 +316,8 @@ function sideContrast(points, median, texture, sat, width, height) {
       const ix = px + nx * off;
       const iy = py + ny * off;
       inS.push(at(sd, ix, iy));
+      inX.push(at(tx, ix, iy));
+      inL.push(at(md, ix, iy));
       const ox = px - nx * off;
       const oy = py - ny * off;
       if (ox < 0 || oy < 0 || ox > width - 1 || oy > height - 1) continue; // outside the photo
@@ -298,8 +327,10 @@ function sideContrast(points, median, texture, sat, width, height) {
       outT.push(at(tx, ox, oy));
     }
     // A side at (or beyond) the photo border: nothing outside to compare with.
-    if (inB.length < 6) return { bright: null, busy: null, sat: mid(inS) };
-    return { bright: Math.abs(mid(inB) - mid(outB)), busy: Math.abs(mid(inT) - mid(outT)), sat: mid(inS) };
+    if (inB.length < 6) return { bright: null, busy: null, sat: mid(inS), tex: mid(inX), lum: mid(inL) };
+    const out = mid(outB);
+    const outTex = mid(outT);
+    return { bright: Math.abs(mid(inB) - out), busy: Math.abs(mid(inT) - outTex), sat: mid(inS), tex: mid(inX), lum: mid(inL), out, outTex };
   });
 }
 
@@ -386,7 +417,7 @@ function detect(image, debug = false) {
     keep('line edges', lineEdges);
     // Slightly thickened: a wrinkled sheet's edge wanders a pixel or two, which splits the votes.
     cv.dilate(lineEdges, lineEdges, k3);
-    lineCandidates(lineEdges, width, height, raw, track, debug ? keep : null);
+    lineCandidates(lineEdges, median, width, height, raw, track, debug ? keep : null);
 
     // Texture: patterned backgrounds are busy, the paper margin is smooth. The smooth region's
     // outline is the sheet (text makes holes in it, which RETR_EXTERNAL ignores).
@@ -483,6 +514,83 @@ const FILTER_BLACK_PERCENTILE = 0.01;
 const FILTER_MAX_BLACK = 110;
 const FILTER_BW_C = 22; // ink must be this much darker than the local mean
 const FILTER_BW_BLACK = 60; // always black below this
+// Printed fills (D36): a dark area (5 px median below FILTER_FILL_DARK × paper: thin text gone)
+// with light lettering in it (pixels lighter than their median by FILTER_FILL_LIGHT_LEVEL of the
+// way to the paper, at least FILTER_FILL_LIGHT_MIN, in more than FILTER_FILL_LIGHT of its
+// interior) is print, not shadow: it keeps the paper background. A shadow is smooth and only holds
+// darker things (black text).
+const FILTER_FILL_DARK = 0.92;
+const FILTER_FILL_LIGHT = 0.02;
+const FILTER_FILL_LIGHT_LEVEL = 0.5;
+const FILTER_FILL_LIGHT_MIN = 16;
+const FILTER_FILL_MIN_AREA = 0.01; // of the page
+const FILTER_FILL_RECT = 0.8; // core area / bounding box: a printed box
+const FILTER_FILL_GROW = 0.96; // a fill grows sideways while darker than this × paper
+const FILTER_FILL_EDGE = 6; // px of the small copy: the eroded core of a fill touching the page edge
+const FILTER_FILL_REACH = 0.35; // Gaussian over this share of the long side fills a fill from its surroundings
+
+// -> Mat (CV_8U, 0..255): weight of "printed fill" per pixel of the small copy, or null.
+function printedFills(v, paper, disc, track) {
+  // A small median removes thin strokes of both kinds: dark text on paper, light lettering on a fill.
+  const med = track(new cv.Mat());
+  cv.medianBlur(v, med, 5);
+  const dark = track(new cv.Mat());
+  cv.threshold(med, dark, paper * FILTER_FILL_DARK, 255, cv.THRESH_BINARY_INV);
+  const k5 = track(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(5, 5)));
+  cv.morphologyEx(dark, dark, cv.MORPH_CLOSE, k5); // what is left of the lettering
+  const core = track(new cv.Mat());
+  cv.erode(dark, core, k5); // the rim mixes with the paper around
+  cv.erode(core, core, k5);
+  const labels = track(new cv.Mat());
+  const stats = track(new cv.Mat());
+  const centroids = track(new cv.Mat());
+  const n = cv.connectedComponentsWithStats(core, labels, stats, centroids, 8, cv.CV_32S);
+  if (n < 2) return null;
+  const ld = labels.data32S;
+  const vd = v.data;
+  const mdd = med.data;
+  const count = new Uint32Array(n);
+  const light = new Uint32Array(n);
+  for (let i = 0; i < ld.length; i++) {
+    const l = ld[i];
+    if (!l) continue;
+    count[l]++;
+    // Lighter than its own surroundings (the median removed it) by a good part of the way to the
+    // paper: lettering. A shadow is smooth, and only holds darker things.
+    if (vd[i] - mdd[i] > Math.max(FILTER_FILL_LIGHT_MIN, FILTER_FILL_LIGHT_LEVEL * (paper - mdd[i]))) light[l]++;
+  }
+  const st = stats.data32S; // fresh view (see below)
+  const print = new Uint8Array(n);
+  let any = false;
+  for (let l = 1; l < n; l++) {
+    // A shadow is cast from outside and enters over the page edge; a printed fill has a margin.
+    const [x, y, w, h] = [st[l * 5], st[l * 5 + 1], st[l * 5 + 2], st[l * 5 + 3]];
+    const edge = x <= FILTER_FILL_EDGE || y <= FILTER_FILL_EDGE || x + w >= v.cols - FILTER_FILL_EDGE || y + h >= v.rows - FILTER_FILL_EDGE;
+    // ... unless it is a clean rectangle (a box printed close to the edge); shadows are irregular.
+    const rect = count[l] / (w * h || 1) >= FILTER_FILL_RECT;
+    if ((!edge || rect) && count[l] >= ld.length * FILTER_FILL_MIN_AREA && light[l] > count[l] * FILTER_FILL_LIGHT) print[l] = 1, (any = true);
+  }
+  if (!any) return null;
+  const mask = track(cv.Mat.zeros(v.rows, v.cols, cv.CV_8U));
+  const md = mask.data;
+  const lab = labels.data32S; // fresh views: the allocation may have grown the WASM heap
+  const mv = med.data;
+  const cols = v.cols;
+  for (let i = 0; i < lab.length; i++) if (print[lab[i]]) md[i] = 255;
+  // A fill lit unevenly (glare, a shadow edge) is lighter at one end and only partly below the
+  // dark limit: grow every row of it sideways while it stays a little darker than the paper.
+  const grow = paper * FILTER_FILL_GROW;
+  for (let row = 0; row < v.rows; row++) {
+    const o = row * cols;
+    for (let x = 1; x < cols; x++) if (md[o + x - 1] && !md[o + x] && mv[o + x] < grow) md[o + x] = 255;
+    for (let x = cols - 2; x >= 0; x--) if (md[o + x + 1] && !md[o + x] && mv[o + x] < grow) md[o + x] = 255;
+  }
+  // Back to the full extent of the fill, slightly soft.
+  cv.dilate(mask, mask, k5);
+  cv.dilate(mask, mask, k5);
+  cv.GaussianBlur(mask, mask, new cv.Size(5, 5), 0);
+  return mask;
+}
 
 function paperBackground(rgb, track) {
   const { rows, cols } = rgb;
@@ -523,18 +631,53 @@ function paperBackground(rgb, track) {
     vsum += vd[i];
   }
   const balance = vsum ? sums.map((x) => Math.max(0.2, x / vsum)) : [1, 1, 1];
+  // Printed grey fills (a header box with white lettering) are not shadow: their background is
+  // interpolated from the paper around them, so a shadow across them is still removed (D36).
+  let pcount = 0;
+  for (let i = 0; i < bgVd.length; i++) if (bgVd[i] >= 30 && vd[i] >= bgVd[i] * 0.92) pcount++;
+  const paper = pcount ? vsum / pcount : 0;
+  const fills = paper ? printedFills(v, paper, disc, track) : null;
+  if (fills) {
+    const m = track(new cv.Mat());
+    fills.convertTo(m, cv.CV_32F, 1 / 255);
+    const keep = track(new cv.Mat());
+    cv.subtract(track(cv.Mat.ones(m.rows, m.cols, cv.CV_32F)), m, keep);
+    const ks = Math.max(3, Math.round(Math.max(size.width, size.height) * FILTER_FILL_REACH)) | 1;
+    const den = track(new cv.Mat());
+    cv.GaussianBlur(keep, den, new cv.Size(ks, ks), 0);
+    [[bgV, paper], ...bgC.map((mat, c) => [mat, paper * balance[c]])].forEach(([mat, fallback]) => {
+      const f = track(new cv.Mat());
+      mat.convertTo(f, cv.CV_32F);
+      const num = track(new cv.Mat());
+      cv.multiply(f, keep, num);
+      cv.GaussianBlur(num, num, new cv.Size(ks, ks), 0);
+      // Fresh views: the allocations above may have grown the WASM heap and detached older ones.
+      const nd = num.data32F;
+      const dd = den.data32F;
+      const md = m.data32F;
+      const od = mat.data;
+      for (let i = 0; i < od.length; i++) {
+        const w = md[i];
+        if (w <= 0) continue;
+        // × the paper gain: the gain whitens paper texture, but would also burn a light fill white.
+        const around = (dd[i] > 0.02 ? nd[i] / dd[i] : fallback) * FILTER_PAPER_GAIN;
+        od[i] = Math.min(255, Math.max(0, Math.round(od[i] * (1 - w) + around * w)));
+      }
+    });
+  }
   // Local paper colour: the closing per channel follows a tinted shadow (skylight in the shadow,
   // lamp light outside), limited to ±FILTER_TINT around the global colour, so a large coloured
   // area (a logo band) is not mistaken for paper.
   const full = [];
   for (let c = 0; c < 3; c++) {
-    const local = bgC[c].data;
     const out = track(new cv.Mat(size.height, size.width, cv.CV_8U));
+    const local = bgC[c].data;
+    const levels = bgV.data;
     const od = out.data;
     const lo = balance[c] * (1 - FILTER_TINT);
     const hi = balance[c] * (1 + FILTER_TINT);
     for (let i = 0; i < local.length; i++) {
-      const level = Math.max(16, bgVd[i]);
+      const level = Math.max(16, levels[i]);
       const ratio = Math.min(hi, Math.max(lo, local[i] / level));
       od[i] = Math.min(255, Math.max(16, level * ratio));
     }

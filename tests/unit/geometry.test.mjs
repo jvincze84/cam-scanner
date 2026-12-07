@@ -131,6 +131,27 @@ test('supportFactor: edges, contrast across the side, colour inside', () => {
   assert.deepEqual(q, [1, 0.5, 1, 1]);
 });
 
+test('sideQuality: a side with background inside, or inside the sheet (D35)', () => {
+  // Paper margin inside every side: smooth (tex) and bright (lum); lace outside (outTex).
+  const edge = { bright: 45, busy: 15, sat: 15, tex: 1, lum: 224, out: 190, outTex: 16 };
+  close(supportFactor([1, 1, 1, 1], [edge, edge, edge, edge]), 1);
+  // The table border below the sheet: lace inside (busy and grey), the dark floor outside.
+  const table = { bright: 105, busy: 23, sat: 30, tex: 24, lum: 131, out: 30, outTex: 1 };
+  assert.ok(sideQuality([1, 1, 1, 1], [edge, edge, table, edge])[2] < 0.3);
+  // Dense text next to the edge: busy, but still bright -> no penalty.
+  const text = { ...edge, tex: 22, lum: 192 };
+  close(sideQuality([1, 1, 1, 1], [edge, edge, edge, text])[3], 1);
+  // The top of a grey header box: grey inside, smooth bright paper margin outside.
+  const box = { bright: 46, busy: 0, sat: 25, tex: 1, lum: 185, out: 231, outTex: 1 };
+  assert.ok(sideQuality([1, 1, 1, 1], [box, edge, edge, edge])[0] < 0.7);
+  // The real top edge just above that box: grey box inside too, but lace outside -> kept.
+  const top = { bright: 42, busy: 12, sat: 31, tex: 3, lum: 142, out: 184, outTex: 15 };
+  close(sideQuality([1, 1, 1, 1], [top, edge, edge, edge])[0], 1);
+  // Old workers without tex / lum: neutral.
+  const old = { bright: 45, busy: 15, sat: 15 };
+  close(sideQuality([1, 1, 1, 1], [old, old, old, old])[0], 1);
+});
+
 test('rankQuads: of two convincing outlines the larger one wins (sheet vs. table on it)', () => {
   const arr = (q) => q.map((p) => [p.x, p.y]);
   const sheet = [P(100, 80), P(900, 80), P(900, 720), P(100, 720)];
