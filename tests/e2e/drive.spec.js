@@ -56,12 +56,12 @@ test('Save to Google Drive: uploads this one PDF, copies it, shows the log', asy
   await expect(page.locator('#export-status')).toHaveText(`Saved to Google Drive as ${base}.pdf`, { timeout: 15000 });
   await expect(page.locator('#export-log')).toBeVisible();
   const text = await page.locator('#export-log').innerText();
-  expect(text).toContain(`Uploading ${base}.pdf to the server…`);
-  expect(text).toContain(`On the server as ${base}.pdf.`);
+  expect(text).toContain(`Uploading ${base}.pdf and ${base}.zip to the server…`);
+  expect(text).toContain(`On the server as ${base}.pdf and ${base}.zip.`);
   expect(text).toContain('INFO  : x.pdf: Copied (new)');
   expect(text).not.toContain('::done');
   expect(copied).toEqual({ method: 'POST', name: `${base}.pdf` });
-  expect(puts).toBe(1);
+  expect(puts).toBe(2); // the PDF and its editable copy
   await expect(page.locator('#export-upload')).toBeDisabled(); // it is on the server now
   await expect(page.locator('#export-drive')).toBeDisabled();
 
@@ -78,10 +78,10 @@ test('after Upload, Save to Google Drive does not upload again', async ({ page }
   page.on('request', (r) => r.method() === 'PUT' && puts++);
   await createPdf(page, base);
   await page.locator('#export-upload').click();
-  await expect(page.locator('#export-status')).toHaveText(`Uploaded to the server as ${base}.pdf`);
+  await expect(page.locator('#export-status')).toHaveText(`Uploaded to the server as ${base}.pdf (editable copy: ${base}.zip)`);
   await page.locator('#export-drive').click();
   await expect(page.locator('#export-status')).toHaveText(`Saved to Google Drive as ${base}.pdf`, { timeout: 15000 });
-  expect(puts).toBe(1);
+  expect(puts).toBe(2); // the PDF and its editable copy
 });
 
 test('a refused request (400) is reported with its reason', async ({ page }, info) => {

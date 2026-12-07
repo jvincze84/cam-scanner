@@ -8,9 +8,11 @@ export function createStore(now = () => new Date()) {
   const pages = new Map();
   let doc = newDoc();
 
-  function newDoc() {
+  // fileName: the PDF name the export dialog suggests (set for a document opened from its
+  // editable copy, SPEC §7.4); null = a new date-based name.
+  function newDoc({ name, fileName = null } = {}) {
     const date = now();
-    return { id: uid(), name: defaultDocName(date), createdAt: date.getTime(), updatedAt: date.getTime(), pageIds: [] };
+    return { id: uid(), name: name || defaultDocName(date), fileName, createdAt: date.getTime(), updatedAt: date.getTime(), pageIds: [] };
   }
 
   function emit(type, pageId) {
@@ -95,9 +97,9 @@ export function createStore(now = () => new Date()) {
       emit('add', page.id);
       return true;
     },
-    clear() {
+    clear(props) {
       pages.clear();
-      doc = newDoc();
+      doc = newDoc(props);
       emit('clear');
     },
   };

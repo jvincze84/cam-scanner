@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseListing, numberedFileName, makeFileName, sanitizeFileName, defaultDocName, formatBytes, parseDriveLine, uid, debounce } from '../../js/util.js';
+import { parseListing, numberedFileName, archiveName, makeFileName, sanitizeFileName, defaultDocName, formatBytes, parseDriveLine, uid, debounce } from '../../js/util.js';
 
 const date = new Date(2026, 11, 4, 9, 5, 7);
 
@@ -21,6 +21,19 @@ test('sanitizeFileName', () => {
 test('numberedFileName', () => {
   assert.equal(numberedFileName('a.pdf', 2), 'a-2.pdf');
   assert.equal(numberedFileName('a.b.PDF', 3), 'a.b-3.pdf');
+  assert.equal(numberedFileName('a.zip', 2), 'a-2.zip');
+  assert.equal(archiveName('Számla.pdf'), 'Számla.zip');
+  assert.equal(archiveName('a.PDF'), 'a.zip');
+});
+
+test('parseListing pairs a PDF with its editable copy; a ZIP alone is a row', () => {
+  const files = parseListing([
+    { name: 'a.pdf', type: 'file', mtime: 'Fri, 04 Dec 2026 10:00:00 GMT', size: 10 },
+    { name: 'a.zip', type: 'file', mtime: 'Fri, 04 Dec 2026 10:00:01 GMT', size: 99 },
+    { name: 'b.pdf', type: 'file', mtime: 'Thu, 03 Dec 2026 10:00:00 GMT', size: 5 },
+    { name: 'c.zip', type: 'file', mtime: 'Wed, 02 Dec 2026 10:00:00 GMT', size: 7 },
+  ]);
+  assert.deepEqual(files.map((f) => [f.name, f.size, f.zip?.name ?? null]), [['a.pdf', 10, 'a.zip'], ['b.pdf', 5, null], ['c.zip', 7, 'c.zip']]);
 });
 
 test('parseListing keeps PDF files, newest first', () => {

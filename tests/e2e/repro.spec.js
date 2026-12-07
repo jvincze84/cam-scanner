@@ -149,7 +149,7 @@ test('repro', async ({ page }) => {
           source: c.source,
           score: Number(c.score.toFixed(3)),
           support: c.support ? c.support.map((v) => v.toFixed(2)).join(' ') : '-',
-          contrast: c.contrast ? c.contrast.map((v) => (v ? `${v.bright ?? 'edge'}/${v.busy ?? '-'}/${v.sat}` : '-')).join(' ') : '-',
+          contrast: c.contrast ? c.contrast.map((v) => (v ? `${v.bright ?? 'edge'}/${v.busy ?? '-'}/${v.sat}/${v.tex}/${v.lum}/${v.out ?? '-'}/${v.outTex ?? '-'}` : '-')).join(' ') : '-',
           corners: c.quad.map((p) => [Math.round(p.x / scale), Math.round(p.y / scale)]),
         })),
         chosen: Boolean(chosen),

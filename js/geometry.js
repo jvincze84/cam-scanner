@@ -139,6 +139,20 @@ export function scoreQuad(quad, imgW, imgH) {
 const SIDE_CONTRAST_FULL = 30;
 // Saturation (0..255) by which one side's inner strip may exceed the least saturated one.
 const SIDE_SAT_TOLERANCE = 25;
+// Background inside a side (D35): its inner strip is busier than the smoothest side's by more than
+// SIDE_TEX_TOLERANCE (full at + SIDE_TEX_RANGE) AND darker than the brightest side's by more than
+// SIDE_LUM_TOLERANCE (full at + SIDE_LUM_RANGE). Text close to the edge is busy but still bright.
+const SIDE_TEX_TOLERANCE = 6;
+const SIDE_TEX_RANGE = 12;
+const SIDE_LUM_TOLERANCE = 40;
+const SIDE_LUM_RANGE = 30;
+// Inside the sheet (D35): the strip outside a side is smooth (as smooth as the smoothest inner
+// strip + SIDE_TEX_TOLERANCE) and brighter than the one inside by more than SIDE_OUT_TOLERANCE
+// (full at + SIDE_LUM_RANGE), and the inner strip is darker than the brightest side's by more
+// than SIDE_IN_TOLERANCE: the side is the edge of a grey print (a header box) with the paper
+// margin beyond it.
+const SIDE_OUT_TOLERANCE = 15;
+const SIDE_IN_TOLERANCE = 20;
 
 // 0..1 per side from the worker's measurements: edge support (a real edge under the side) times
 // a contrast factor (different things on the two sides). Sides on the photo border have no
@@ -148,11 +162,23 @@ export function sideQuality(support, contrast) {
   // the others means a strip of (coloured) desk was included there.
   const sats = (contrast ?? []).filter((c) => Number.isFinite(c?.sat)).map((c) => c.sat);
   const minSat = sats.length ? Math.min(...sats) : 0;
+  // The paper margin is smooth and bright; a patterned cloth is busy and greyer. A side whose inner
+  // strip is both lies outside the sheet (a table border below it, a stack of sheets beside it).
+  const texs = (contrast ?? []).filter((c) => Number.isFinite(c?.tex)).map((c) => c.tex);
+  const minTex = texs.length ? Math.min(...texs) : 0;
+  const lums = (contrast ?? []).filter((c) => Number.isFinite(c?.lum)).map((c) => c.lum);
+  const maxLum = lums.length ? Math.max(...lums) : 0;
   return support.map((s, i) => {
     const c = contrast?.[i];
     if (!c) return s;
     const colour = Math.max(0, (c.sat ?? minSat) - minSat - SIDE_SAT_TOLERANCE);
-    const desk = Math.max(0.2, 1 - colour / SIDE_SAT_TOLERANCE);
+    const busy = Math.min(1, Math.max(0, (c.tex ?? minTex) - minTex - SIDE_TEX_TOLERANCE) / SIDE_TEX_RANGE);
+    const deficit = maxLum - (c.lum ?? maxLum);
+    const dark = Math.min(1, Math.max(0, deficit - SIDE_LUM_TOLERANCE) / SIDE_LUM_RANGE);
+    const smoothOut = Number.isFinite(c.outTex) && c.outTex <= minTex + SIDE_TEX_TOLERANCE;
+    const brighterOut = smoothOut && Number.isFinite(c.out) && Number.isFinite(c.lum) ? Math.min(1, Math.max(0, c.out - c.lum - SIDE_OUT_TOLERANCE) / SIDE_LUM_RANGE) : 0;
+    const inner = brighterOut * Math.min(1, Math.max(0, deficit - SIDE_IN_TOLERANCE) / SIDE_LUM_RANGE);
+    const desk = Math.max(0.2, 1 - colour / SIDE_SAT_TOLERANCE) * (1 - 0.8 * busy * dark) * (1 - 0.6 * inner);
     const separation = Number.isFinite(c.bright) ? 0.1 + 0.9 * Math.min(1, c.bright / SIDE_CONTRAST_FULL) : 1;
     return s * desk * separation;
   });

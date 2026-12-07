@@ -93,6 +93,19 @@ export async function ingestImage(blob) {
   }
 }
 
+// A page from an editable copy (SPEC §7.4): the stored original as it is, plus its size and thumbnail.
+export async function thumbnailOf(original) {
+  const bitmap = await loadBitmap(original);
+  let canvas;
+  try {
+    canvas = drawScaled(bitmap, THUMB_SIDE);
+    return { thumb: await canvasToJpeg(canvas, 0.85), width: bitmap.width, height: bitmap.height };
+  } finally {
+    bitmap.close?.();
+    if (canvas) releaseCanvas(canvas);
+  }
+}
+
 // [P2] Pixels for the detector / warp: Blob, ImageBitmap, canvas or <video> -> {imageData, scale}.
 // scale = imageData px / source px (divide detected coordinates by it to map them back).
 // options.canvas: a canvas to reuse (live camera frames).

@@ -4,9 +4,10 @@ import { log } from '../log.js';
 import { store } from '../store.js';
 import { buildPdf, PdfLibUnavailable } from '../pdf.js';
 import { canShareFile, shareFile, download } from '../share.js';
-import { uploadFile, driveConfigured, driveCopy } from '../upload.js';
+import { uploadDocument, driveConfigured, driveCopy } from '../upload.js';
+import { buildArchive } from '../archive.js';
 import { isIdle, whenIdle } from '../processing.js';
-import { makeFileName, sanitizeFileName, formatBytes } from '../util.js';
+import { makeFileName, sanitizeFileName, formatBytes, archiveName } from '../util.js';
 import * as router from '../router.js';
 import * as pwa from '../pwa.js';
 import { $ } from './dom.js';
@@ -117,14 +118,16 @@ async function send(kind) {
   let message;
   try {
     if (!serverName) {
-      line(S.driveLogUploading(file.name));
-      setState('done', S.uploading(0, formatBytes(file.size)), 0);
-      const name = await uploadFile(file, { onProgress });
+      // The PDF goes with the editable copy of the document (SPEC §7.4).
+      const zip = await buildArchive(store.getPages(), { name: store.doc.name });
+      line(S.driveLogUploading(file.name, archiveName(file.name)));
+      setState('done', S.uploading(0, formatBytes(file.size + zip.size)), 0);
+      const name = await uploadDocument(file, zip, { onProgress });
       if (mine === token) serverName = name;
-      line(S.driveLogUploaded(name));
+      line(S.driveLogUploaded(name, archiveName(name)));
     }
     const name = serverName ?? file.name;
-    message = S.uploaded(name);
+    message = S.uploaded(name, archiveName(name));
     if (kind === 'drive' && mine === token) {
       setState('done', S.driveCopying(name));
       const outcome = await driveCopy(name, line);
@@ -178,7 +181,7 @@ export function initExportDialog() {
     modal: true,
     onShow() {
       if (!store.count()) return queueMicrotask(router.back);
-      $('#export-name').value = makeFileName(new Date());
+      $('#export-name').value = store.doc.fileName ?? makeFileName(new Date());
       reset();
       dialog().showModal();
       checkDrive();
