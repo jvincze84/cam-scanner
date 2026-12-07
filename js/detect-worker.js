@@ -524,6 +524,10 @@ const FILTER_FILL_LIGHT = 0.02;
 const FILTER_FILL_LIGHT_LEVEL = 0.5;
 const FILTER_FILL_LIGHT_MIN = 16;
 const FILTER_FILL_MIN_AREA = 0.01; // of the page
+const FILTER_FILL_RECT = 0.8; // core area / bounding box: a printed box
+const FILTER_FILL_GROW = 0.96; // a fill grows sideways while darker than this × paper
+const FILTER_FILL_EDGE = 6; // px of the small copy: the eroded core of a fill touching the page edge
+const FILTER_FILL_REACH = 0.35; // Gaussian over this share of the long side fills a fill from its surroundings
 
 // -> Mat (CV_8U, 0..255): weight of "printed fill" per pixel of the small copy, or null.
 function printedFills(v, paper, disc, track) {
@@ -555,16 +559,32 @@ function printedFills(v, paper, disc, track) {
     // paper: lettering. A shadow is smooth, and only holds darker things.
     if (vd[i] - mdd[i] > Math.max(FILTER_FILL_LIGHT_MIN, FILTER_FILL_LIGHT_LEVEL * (paper - mdd[i]))) light[l]++;
   }
+  const st = stats.data32S; // fresh view (see below)
   const print = new Uint8Array(n);
   let any = false;
   for (let l = 1; l < n; l++) {
-    if (count[l] >= ld.length * FILTER_FILL_MIN_AREA && light[l] > count[l] * FILTER_FILL_LIGHT) print[l] = 1, (any = true);
+    // A shadow is cast from outside and enters over the page edge; a printed fill has a margin.
+    const [x, y, w, h] = [st[l * 5], st[l * 5 + 1], st[l * 5 + 2], st[l * 5 + 3]];
+    const edge = x <= FILTER_FILL_EDGE || y <= FILTER_FILL_EDGE || x + w >= v.cols - FILTER_FILL_EDGE || y + h >= v.rows - FILTER_FILL_EDGE;
+    // ... unless it is a clean rectangle (a box printed close to the edge); shadows are irregular.
+    const rect = count[l] / (w * h || 1) >= FILTER_FILL_RECT;
+    if ((!edge || rect) && count[l] >= ld.length * FILTER_FILL_MIN_AREA && light[l] > count[l] * FILTER_FILL_LIGHT) print[l] = 1, (any = true);
   }
   if (!any) return null;
   const mask = track(cv.Mat.zeros(v.rows, v.cols, cv.CV_8U));
   const md = mask.data;
-  const lab = labels.data32S; // fresh view: the allocation may have grown the WASM heap
+  const lab = labels.data32S; // fresh views: the allocation may have grown the WASM heap
+  const mv = med.data;
+  const cols = v.cols;
   for (let i = 0; i < lab.length; i++) if (print[lab[i]]) md[i] = 255;
+  // A fill lit unevenly (glare, a shadow edge) is lighter at one end and only partly below the
+  // dark limit: grow every row of it sideways while it stays a little darker than the paper.
+  const grow = paper * FILTER_FILL_GROW;
+  for (let row = 0; row < v.rows; row++) {
+    const o = row * cols;
+    for (let x = 1; x < cols; x++) if (md[o + x - 1] && !md[o + x] && mv[o + x] < grow) md[o + x] = 255;
+    for (let x = cols - 2; x >= 0; x--) if (md[o + x + 1] && !md[o + x] && mv[o + x] < grow) md[o + x] = 255;
+  }
   // Back to the full extent of the fill, slightly soft.
   cv.dilate(mask, mask, k5);
   cv.dilate(mask, mask, k5);
@@ -611,22 +631,39 @@ function paperBackground(rgb, track) {
     vsum += vd[i];
   }
   const balance = vsum ? sums.map((x) => Math.max(0.2, x / vsum)) : [1, 1, 1];
-  // Printed grey fills (a header box with white lettering) keep the paper level (D36).
+  // Printed grey fills (a header box with white lettering) are not shadow: their background is
+  // interpolated from the paper around them, so a shadow across them is still removed (D36).
   let pcount = 0;
   for (let i = 0; i < bgVd.length; i++) if (bgVd[i] >= 30 && vd[i] >= bgVd[i] * 0.92) pcount++;
   const paper = pcount ? vsum / pcount : 0;
   const fills = paper ? printedFills(v, paper, disc, track) : null;
   if (fills) {
-    // Fresh views: the allocations above may have grown the WASM heap and detached the old ones.
-    const fd = fills.data;
-    const bd = bgV.data;
-    const cdl = bgC.map((m) => m.data);
-    for (let i = 0; i < bd.length; i++) {
-      if (!fd[i]) continue;
-      const w = fd[i] / 255;
-      bd[i] = Math.round(bd[i] * (1 - w) + paper * w);
-      for (let c = 0; c < 3; c++) cdl[c][i] = Math.round(cdl[c][i] * (1 - w) + paper * balance[c] * w);
-    }
+    const m = track(new cv.Mat());
+    fills.convertTo(m, cv.CV_32F, 1 / 255);
+    const keep = track(new cv.Mat());
+    cv.subtract(track(cv.Mat.ones(m.rows, m.cols, cv.CV_32F)), m, keep);
+    const ks = Math.max(3, Math.round(Math.max(size.width, size.height) * FILTER_FILL_REACH)) | 1;
+    const den = track(new cv.Mat());
+    cv.GaussianBlur(keep, den, new cv.Size(ks, ks), 0);
+    [[bgV, paper], ...bgC.map((mat, c) => [mat, paper * balance[c]])].forEach(([mat, fallback]) => {
+      const f = track(new cv.Mat());
+      mat.convertTo(f, cv.CV_32F);
+      const num = track(new cv.Mat());
+      cv.multiply(f, keep, num);
+      cv.GaussianBlur(num, num, new cv.Size(ks, ks), 0);
+      // Fresh views: the allocations above may have grown the WASM heap and detached older ones.
+      const nd = num.data32F;
+      const dd = den.data32F;
+      const md = m.data32F;
+      const od = mat.data;
+      for (let i = 0; i < od.length; i++) {
+        const w = md[i];
+        if (w <= 0) continue;
+        // × the paper gain: the gain whitens paper texture, but would also burn a light fill white.
+        const around = (dd[i] > 0.02 ? nd[i] / dd[i] : fallback) * FILTER_PAPER_GAIN;
+        od[i] = Math.min(255, Math.max(0, Math.round(od[i] * (1 - w) + around * w)));
+      }
+    });
   }
   // Local paper colour: the closing per channel follows a tinted shadow (skylight in the shadow,
   // lamp light outside), limited to ±FILTER_TINT around the global colour, so a large coloured

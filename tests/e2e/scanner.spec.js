@@ -381,6 +381,16 @@ test('10b. Enhanced keeps a grey header box with white lettering (print, not sha
   expect(box.p90 - box.p50).toBeGreaterThan(15); // the lettering stays lighter
 });
 
+test('10c. Enhanced removes a faint shadow over dense text (not taken for a printed fill – D36)', async ({ page }) => {
+  await importImages(page, 'detect/hard-faint-shadow.jpg');
+  await pagesReady(page);
+  expect(await pageFilter(page)).toEqual({ filter: 'enhance', filtered: true, status: 'ready' });
+  const lit = await boxPercentiles(page, [0.75, 0.03, 0.95, 0.2]);
+  const shaded = await boxPercentiles(page, [0.03, 0.78, 0.25, 0.97]);
+  expect(lit.p90).toBeGreaterThan(240);
+  expect(shaded.p90 / lit.p90).toBeGreaterThan(0.98);
+});
+
 test('11. "Hold still" shows until the camera has the picture @camera', async ({ page }) => {
   // A slow takePhoto() like on real phones (0.5–1 s).
   await page.evaluate(() => {

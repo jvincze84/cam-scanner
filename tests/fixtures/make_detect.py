@@ -116,6 +116,18 @@ def shadow(photo, seed):
     return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
 
 
+def corner_shadow(photo, quad):
+    """A faint soft shadow entering the sheet at its bottom-left corner (a hand / the phone)."""
+    w, h = photo.size
+    arr = np.asarray(photo).astype(np.float32)
+    yy, xx = np.mgrid[0:h, 0:w]
+    bl = quad[3]
+    dist = np.hypot(xx - bl[0], yy - bl[1]) / w
+    factor = 1 - 0.14 / (1 + np.exp((dist - 0.35) / 0.06))
+    arr *= factor[..., None]
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+
+
 def camera(photo, seed):
     r = np.random.default_rng(seed)
     photo = photo.filter(ImageFilter.GaussianBlur(0.8))
@@ -136,6 +148,7 @@ CASES = [
     ("hard-corner-outside", 1600, 1200, "wood", "hard", dict(size=0.95, angle=14, tilt=0.06, shift=(360, -120)), {}),
     ("hard-crumpled", 1200, 1600, "grey", "hard", dict(size=0.8, angle=10, tilt=0.1), {"crumpled": True}),
     ("hard-header-box", 1200, 1600, "cloth", "hard", dict(size=0.8, angle=-4, tilt=0.08), {"fill": True}),
+    ("hard-faint-shadow", 1200, 1600, "cloth", "hard", dict(size=0.8, angle=3, tilt=0.08), {"corner_shadow": True}),
 ]
 
 
@@ -147,6 +160,8 @@ def main():
         place(photo, flat_paper(900, seed=200 + i, crumpled=extra.get("crumpled", False), fill=extra.get("fill", False)), quad)
         if extra.get("shadow"):
             photo = shadow(photo, seed=i)
+        if extra.get("corner_shadow"):
+            photo = corner_shadow(photo, quad)
         photo = camera(photo, seed=300 + i)
         photo.save(f"detect/{name}.jpg", quality=82, optimize=True)
         meta.append({"file": f"{name}.jpg", "width": w, "height": h, "difficulty": difficulty,
