@@ -14,6 +14,11 @@ import { initPageEditor } from './ui/page-editor.js';
 import { initExportDialog } from './ui/export-dialog.js';
 import { initDiagnostics } from './ui/diagnostics.js';
 import { initUploads } from './ui/uploads.js';
+import { initCropEditor } from './ui/crop-editor.js';
+import { initSettings } from './ui/settings.js';
+import { initProcessing } from './processing.js';
+import * as detector from './detector.js';
+import { getAutoCrop, getDefaultFilter } from './settings.js';
 
 function report(event, error) {
   log.error(event, error);
@@ -32,7 +37,22 @@ initPageEditor();
 initExportDialog();
 initDiagnostics();
 initUploads();
+initCropEditor();
+initSettings();
+initProcessing();
 router.start();
 document.documentElement.dataset.ready = 'true';
 log.info('app.start', { version: APP_VERSION });
 pwa.init().catch((error) => log.error('pwa.init', error));
+
+// OpenCV loads when the app is idle; without it the app works as in phase 1. With auto crop off
+// it loads only when needed (corner editor, or auto crop switched on) – SPEC D22.
+let scannerWarned = false;
+detector.onStateChange((state) => {
+  document.documentElement.dataset.scanner = state; // tests, screenshots
+  if (state === 'unavailable' && !scannerWarned) {
+    scannerWarned = true;
+    toast(S.scannerUnavailableToast);
+  }
+});
+if (getAutoCrop() || getDefaultFilter() !== 'original') detector.scheduleInit();

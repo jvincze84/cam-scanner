@@ -5,7 +5,7 @@ Guide for the model / developer working on this project. **Read this first**, th
 ## What it is
 A phone-first, in-browser (PWA) document scanner, a simplified CamScanner:
 shoot several pages → detect and straighten the paper → rotate, reorder, delete → export / share as PDF.
-**All processing runs on the phone, there is no application backend.** Images leave the device only when the user shares or uploads the finished PDF; the container (plain nginx) serves static files and accepts PDF uploads (`PUT upload/<name>.pdf` → volume `/data/upload`), lists and returns them (SPEC §7.1–7.2).
+**All processing runs on the phone, there is no application backend.** Images leave the device only when the user shares or uploads the finished PDF; the container (plain nginx) serves static files and accepts PDF uploads (`PUT upload/<name>.pdf` → volume `/data/upload`), lists, returns and deletes them (SPEC §7.1–7.2).
 
 **Non-goals:** OCR / text recognition (explicitly not wanted – do not suggest or add it), cloud sync, user accounts, in-app authentication, multi-language UI, native app, Kubernetes manifests (until the user asks).
 
@@ -23,13 +23,15 @@ Phases build on each other; at the end of each one the app must be **usable on i
 At the end of every session update this section and the checklist of the current PLAN (`[ ]` → `[x]`); write down what is unfinished and why.
 
 - [x] PLAN1 – Basics (implemented 2026-12-04, accepted by the user the same day)
-- [ ] PLAN2 – Scanner (next, on its own branch created by the user)
-- [ ] PLAN3 – Comfort (optional, only if the user asks)
+- [x] PLAN2 – Scanner (implemented 2026-12-05 on branch `feature/stage2`; rounds 2 and 3 after real-device feedback the same day; user check of round 3 pending)
+- [ ] PLAN3 – Comfort (optional, only if the user asks; part B Filters is done)
 
-Current state (2026-12-04): PLAN1 is finished, including the user's additions: PDF file name `YYYY-MM-DD_HH-MM-SS.pdf`, upload to the server, the "Browse uploaded" screen and long press + drag page reordering. Unit, e2e and auth suites are green, screenshots were reviewed.
-Confirmed by the user on a real phone (Honor 600 Pro, Android): drag-and-drop reordering works; the "toolbar slides off screen" bug is gone (fix: SPEC D20). The user considers phase 1 successful and expects a few smaller requests later.
-Not explicitly confirmed on real hardware: torch, `takePhoto()` quality, iOS in general, individual items of the PLAN1 manual checklist.
-Next: PLAN2 when the user asks. Read its "Starting point after PLAN1" section first.
+Current state (2026-12-05): PLAN2 is implemented (see `docs/PLAN2.md` "As built"), plus **round 2** after the user's first real-phone test (blurry photos, table borders taken for the sheet, failures on a lace tablecloth): detection rebuilt and tuned on the user's real photos in `tests/repro/` (with `truth.json`; mean IoU 0.71 → 0.93, D26), live outline off by default (D27), steady shutter + continuous focus (D28), motion blur warning (D29). Unit, e2e (106), auth (9) green; changed screens reviewed.
+**Round 3** (second phone test: detection and speed fine, shadows and shutter delay were the issues): filters brought forward from PLAN3 B – Enhanced is the default for new pages (SPEC §6.6, D31; tool `tests/run.sh filter` on pages in `tests/repro/filter/`); steady shutter removed, "Hold still…" instead (D32). Then (user requests): swipe between pages in the page editor; upload progress bar (XHR, SPEC §7.1); Delete in "Browse uploaded" (SPEC §7.2, D18). Unit (37), e2e (121), auth (9) green; screens reviewed.
+PLAN1 was accepted on a real phone (Honor 600 Pro, Android) on 2026-12-04. Round 3 is **not yet checked on the phone**: the user got the round-3 checklist (PLAN2). The blur threshold is a first guess – tune from Diagnostics (`process.detect` sharpness). Badly detected photos → `tests/repro/` (+ annotate in `truth.json`) → `tests/run.sh repro [--maps]`; never let the mean IoU drop.
+Not explicitly confirmed on real hardware: torch, `takePhoto()` quality, iOS in general, OpenCV load time / memory on weak phones.
+Next: wait for the user's PLAN2 feedback; PLAN3 only if asked.
+**Google Drive copy** (user request 2026-12-06, SPEC §7.3, D33): rclone + fcgiwrap + `drive/*.cgi` inside the app image (one container), two on-request actions with a live log view: "Save to Google Drive" (export dialog, this one PDF) and "Copy all to Google Drive" (Browse uploaded). Copy only. A POST starts a background job; the app polls its log file (fcgiwrap cannot stream). Verified on the user's real Drive (16 existing PDFs copied); tests green (`tests/run.sh drive`, `e2e/drive.spec.js`). The service account in `secret/sa.json` cannot write (no storage quota); `secret/rclone.conf` (OAuth) is used. `secret/` is git/docker-ignored. Not yet seen on the phone.
 Local run: host port 8769 (compose default and the git-ignored `.env`, which also sets `UPLOAD_DIR=/srv/scans`).
 Git: branch `main`, remote `origin` (GitHub). The user commits, pushes and creates the phase branches.
 Open questions for the user: see `docs/SPEC.md` → "Open questions".
@@ -73,18 +75,20 @@ js/
   geometry.js           PURE functions (corner ordering, rotation mapping, convexity…) – unit tested in Node
   util.js               PURE helpers (file names, dates, uid) – unit tested
   pdf.js                PDF export (pdf-lib)
-  upload.js             server PDFs: upload, list, download
+  upload.js             server PDFs: upload, list, download, delete; driveStatus()
   share.js              Web Share API / download
   pwa.js                SW registration, update + install prompt, session probe
-  detector.js           [PLAN2] promise-based client for the worker
-  detect-worker.js      [PLAN2] classic worker, importScripts('../vendor/opencv.js'); [PLAN3] filters too
-  processing.js         [PLAN2] page processing queue: detect → warp → (filter) → thumbnail
+  settings.js           user settings in localStorage (autoCrop, liveOutline, filter)
+  detector.js           promise-based client for the worker (lazy load, state, timeouts)
+  detect-worker.js      classic worker, importScripts('../vendor/opencv.js'): detect, warp, filter
+  processing.js         page processing queue: detect → warp → filter → thumbnail; whenIdle() for export
   db.js                 [PLAN3] IndexedDB
-  ui/                   UI code: home, camera-view, page-editor, export-dialog, diagnostics, uploads, toast (+ banners), confirm, importer, thumbs, sortable (drag reorder), dom; [P2/3] crop-editor, library
+  ui/                   UI code: home, camera-view, page-editor, crop-editor, settings, export-dialog, diagnostics, uploads, toast (+ banners), confirm, importer, thumbs, sortable (drag reorder), dom; [P3] library
 icons/                  generated from icons/icon.svg (scripts/make-icons.sh)
 vendor/                 git-ignored, filled by fetch-vendor.sh during the image build
 scripts/                fetch-vendor.sh, make-icons.sh
 tests/                  run.sh, forward.mjs, unit/, e2e/, fixtures/, authproxy/, repro/, output/
+drive/                 Google Drive copy (SPEC §7.3): 40-drive.sh (entrypoint hook), lib.sh, copy.cgi, sync.cgi
 Dockerfile, nginx.conf, docker-compose.yml, .dockerignore
 ```
 
@@ -93,7 +97,9 @@ Dockerfile, nginx.conf, docker-compose.yml, .dockerignore
 - All tests: `tests/run.sh` (unit + e2e, all in Docker). Parts: `tests/run.sh unit`, `tests/run.sh e2e -g "export"`, `tests/run.sh auth` (behind the fake auth proxy).
 - Screenshots of every screen: `tests/run.sh screenshots` → `tests/output/*.png`. **Read the PNGs** after UI changes.
 - One ad-hoc screenshot of a state: `tests/run.sh shot <scenario> [--device iphone|pixel] [--dark]` (scenarios listed in `tests/e2e/scenarios.js`).
-- [PLAN2] Detection on a real photo: `tests/run.sh repro tests/repro/<photo>.jpg` → `tests/output/repro-<photo>.png` with candidates and the chosen quad drawn.
+- Detection on a real photo: `tests/run.sh repro [--maps] [tests/repro/<photo>.jpg]` (no argument: every photo in `tests/repro/`) → `tests/output/repro-<photo>.png` with candidates and the chosen quad drawn, scores in the console; with `tests/repro/truth.json` (annotated corners, `null` = no sheet) an IoU summary – the measure for any detection change. `--maps` adds the intermediate maps.
+- Filters on real (cropped) pages: `tests/run.sh filter [page…]` (default: `tests/repro/filter/`) → `tests/output/filter-<name>.jpg` (original | Enhanced | Grey | B&W).
+- Detection accuracy on the synthetic fixtures: `tests/run.sh e2e detect` (prints a table). Fixtures: `tests/fixtures/generate.sh` (`make_detect.py`).
 - Vendor update: change version + sha256 in `scripts/fetch-vendor.sh`, rebuild.
 
 ## Architecture essentials (details: SPEC)
@@ -110,12 +116,14 @@ Dockerfile, nginx.conf, docker-compose.yml, .dockerignore
 - **Always stop the camera stream** (`track.stop()`) when leaving the camera screen or when the app goes to the background (`visibilitychange`).
 - `navigator.share()` needs a user gesture: generate the PDF first, share on a **separate tap**.
 - Auth proxy: manifest needs `crossorigin="use-credentials"`; the service worker must **never cache redirects or non-OK responses**, and navigations are **network-first** (so an expired session leads to the login page instead of a stale app forever).
-- OpenCV.js loading: `cv` may be a Promise or need `onRuntimeInitialized` – see SPEC.
+- OpenCV.js loading: never `await cv` (4.10.0 has a thenable `Module.then` → endless loop); use `cvReady()` in `detect-worker.js` (SPEC §8, D21).
 - OpenCV `Mat`s must be `delete()`d manually, otherwise WASM memory runs out.
 
 ## Testing – use it, don't test by hand
 - Every feature gets a test (pure function → `tests/unit/`, flow → `tests/e2e/`); run `tests/run.sh`.
 - New e2e spec files must be added to `testMatch` in `tests/playwright.config.js`.
-- E2E runs Chromium with a **fake camera** (`--use-file-for-fake-video-capture`, fixtures `tests/fixtures/*.y4m`).
+- E2E runs Chromium with a **fake camera** (`--use-file-for-fake-video-capture`, `tests/fixtures/paper-perspective.y4m`).
+- Phase-1 specs that check exact image sizes use `disableAutoCrop(page)` (also sets the filter to Original); wait for background processing with `pagesReady(page)` (helpers.js).
+- WebKit pitfalls seen in tests: an SVG element has no `.hidden` property (use the attribute); several init scripts can lose an own-property override of `navigator.mediaDevices.getUserMedia` (patch `MediaDevices.prototype`).
 - `tests/run.sh auth` runs the app behind `tests/authproxy/` (an nginx that mimics an OAuth proxy: cookie or 302 to a login page) to check manifest, SW and session expiry.
 - Real-device checks are done by the user – at the end of every PLAN give them the short manual checklist (in the PLAN files). They can send you the in-app **Diagnostics report** (Menu → Diagnostics → Copy report).

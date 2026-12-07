@@ -1,6 +1,7 @@
-// PDFs on the server: upload (nginx WebDAV PUT), list and download (SPEC §7.1, §7.2).
-import { numberedFileName, parseListing } from './util.js';
+// PDFs on the server: upload (nginx WebDAV PUT), list, download and delete (SPEC §7.1, §7.2).
+import { numberedFileName, parseListing, parseDriveLine } from './util.js';
 import { log } from './log.js';
+import { DRIVE_POLL_MS, DRIVE_RUN_TIMEOUT_MS, DRIVE_POLL_FAILURES } from './config.js';
 
 const MAX_ATTEMPTS = 20;
 
@@ -13,25 +14,49 @@ export class UploadError extends Error {
   }
 }
 
+// PUT with upload progress: fetch() cannot report it, XMLHttpRequest can. XHR always follows
+// redirects, so an auth proxy's redirect to its login page shows up as a different responseURL
+// (same origin) or as a network error (login on another origin, CORS) -> sessionLost() decides.
+function put(url, file, onProgress) {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    xhr.upload.onprogress = (e) => onProgress?.(e.loaded, e.lengthComputable ? e.total : file.size);
+    xhr.onload = () => {
+      const redirected = Boolean(xhr.responseURL) && new URL(xhr.responseURL).href !== new URL(url, location.href).href;
+      resolve({ status: xhr.status, redirected });
+    };
+    xhr.onerror = xhr.onabort = xhr.ontimeout = () => resolve({ status: 0, redirected: false });
+    xhr.send(file);
+  });
+}
+
+// After a failed upload: is it the session (redirect / 401 / 403) or the network?
+async function sessionLost() {
+  try {
+    const res = await fetch('upload/', { cache: 'no-store', redirect: 'manual' });
+    return res.type === 'opaqueredirect' || res.status === 401 || res.status === 403;
+  } catch {
+    return false;
+  }
+}
+
 // Resolves to the name the file got on the server (existing files are never overwritten).
-export async function uploadFile(file) {
+// onProgress(loaded, total) in bytes, for every attempt.
+export async function uploadFile(file, { onProgress } = {}) {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const name = attempt === 1 ? file.name : numberedFileName(file.name, attempt);
-    let res;
-    try {
-      res = await fetch(`upload/${encodeURIComponent(name)}`, { method: 'PUT', body: file, redirect: 'manual' });
-    } catch (error) {
-      log.warn('upload.network', error);
-      throw new UploadError('offline');
-    }
+    onProgress?.(0, file.size);
+    const res = await put(`upload/${encodeURIComponent(name)}`, file, onProgress);
     // Only these mean "stored": a login page answered with 200 must not count.
-    if (res.status === 201 || res.status === 204) {
+    if (!res.redirected && (res.status === 201 || res.status === 204)) {
       log.info('upload.done', { bytes: file.size, attempt });
       return name;
     }
-    if (res.status === 409) continue; // the name is taken
-    log.warn('upload.rejected', { status: res.status, type: res.type });
-    if (res.type === 'opaqueredirect' || res.status === 401) throw new UploadError('auth', res.status);
+    if (!res.redirected && res.status === 409) continue; // the name is taken
+    log.warn('upload.rejected', { status: res.status, redirected: res.redirected });
+    if (res.redirected || res.status === 401 || res.status === 403) throw new UploadError('auth', res.status);
+    if (res.status === 0) throw new UploadError((await sessionLost()) ? 'auth' : 'offline');
     throw new UploadError(res.status === 413 ? 'too-large' : 'server', res.status);
   }
   throw new UploadError('server', 409);
@@ -69,3 +94,96 @@ export async function fetchUpload(name) {
     throw new UploadError('offline');
   }
 }
+
+export async function deleteUpload(name) {
+  let res;
+  try {
+    res = await fetch(`upload/${encodeURIComponent(name)}`, { method: 'DELETE', redirect: 'manual' });
+  } catch (error) {
+    log.warn('files.network', error);
+    throw new UploadError('offline');
+  }
+  // Only 204 means "deleted": a login page answered with 200 must not count.
+  if (res.status === 204) return log.info('upload.deleted');
+  log.warn('files.rejected', { status: res.status, type: res.type });
+  if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403 || res.ok) throw new UploadError('auth', res.status);
+  throw new UploadError(res.status === 404 ? 'missing' : 'server', res.status);
+}
+
+// Google Drive copy (SPEC §7.3). Is the feature configured on the server? (drive/status.json)
+export async function driveConfigured() {
+  let res;
+  try {
+    res = await fetch('drive/status.json', { cache: 'no-store', redirect: 'manual' });
+  } catch (error) {
+    log.warn('drive.network', error);
+    throw new UploadError('offline');
+  }
+  const type = res.headers.get('content-type') ?? '';
+  if (!res.ok || !type.includes('application/json')) {
+    if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403 || type.includes('text/html')) throw new UploadError('auth', res.status);
+    throw new UploadError('server', res.status);
+  }
+  try {
+    return Boolean((await res.json()).configured);
+  } catch {
+    throw new UploadError('server', res.status);
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// POST drive/<path> starts a job on the server; its log (drive/log/<id>.txt) is polled and
+// onLine(text) gets every new line. The log ends with "::done ok" / "::done error <reason>".
+// Resolves to { ok, reason }; throws UploadError when the server cannot be used at all.
+async function driveRun(path, onLine) {
+  let res;
+  try {
+    res = await fetch(`drive/${path}`, { method: 'POST', cache: 'no-store', redirect: 'manual' });
+  } catch (error) {
+    log.warn('drive.network', error);
+    throw new UploadError('offline');
+  }
+  const type = res.headers.get('content-type') ?? '';
+  if (res.status === 400 && type.includes('application/json')) {
+    return { ok: false, reason: (await res.json().catch(() => ({}))).error || 'the server refused the request' };
+  }
+  if (!res.ok || !type.includes('application/json')) {
+    log.warn('drive.rejected', { status: res.status, type: res.type });
+    if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403 || type.includes('text/html')) throw new UploadError('auth', res.status);
+    throw new UploadError('server', res.status);
+  }
+  const { id } = await res.json();
+
+  const started = Date.now();
+  let seen = 0;
+  let failures = 0;
+  while (Date.now() - started < DRIVE_RUN_TIMEOUT_MS) {
+    await sleep(DRIVE_POLL_MS);
+    let text;
+    try {
+      const r = await fetch(`drive/log/${encodeURIComponent(id)}.txt`, { cache: 'no-store', redirect: 'manual' });
+      if (!r.ok || !(r.headers.get('content-type') ?? '').includes('text/plain')) throw new Error(`status ${r.status}`);
+      text = await r.text();
+      failures = 0;
+    } catch (error) {
+      log.warn('drive.poll', error);
+      if (++failures >= DRIVE_POLL_FAILURES) return { ok: false, reason: 'the connection was lost' };
+      continue;
+    }
+    const lines = text.split('\n').slice(0, -1); // the last piece is a line still being written
+    for (const line of lines.slice(seen)) {
+      const parsed = parseDriveLine(line.replace(/\r$/, ''));
+      if (parsed.done) {
+        log.info('drive.done', { ok: parsed.ok });
+        return parsed;
+      }
+      if (parsed.text) onLine(parsed.text);
+    }
+    seen = lines.length;
+  }
+  return { ok: false, reason: 'it took too long' };
+}
+
+export const driveCopy = (name, onLine) => driveRun(`copy?name=${encodeURIComponent(name)}`, onLine);
+export const driveSyncAll = (onLine) => driveRun('sync', onLine);

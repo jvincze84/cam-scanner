@@ -10,7 +10,7 @@ const chromium = (device) => ({
     args: [
       '--use-fake-ui-for-media-stream',
       '--use-fake-device-for-media-stream',
-      '--use-file-for-fake-video-capture=/work/tests/fixtures/paper.y4m',
+      '--use-file-for-fake-video-capture=/work/tests/fixtures/paper-perspective.y4m',
     ],
   },
 });
@@ -23,11 +23,13 @@ const projects = {
   ],
   auth: [{ name: 'auth', use: chromium('Pixel 7') }],
   shot: [{ name: 'shot', use: { launchOptions: chromium('Pixel 7').launchOptions } }],
+  repro: [{ name: 'repro', use: chromium('Pixel 7') }],
+  filter: [{ name: 'filter', use: chromium('Pixel 7') }],
 };
 
 export default defineConfig({
   testDir: 'e2e',
-  testMatch: { e2e: ['basic.spec.js', 'reorder.spec.js', 'smoke.spec.js', 'pwa.spec.js', 'upload.spec.js'], auth: 'auth.spec.js', shot: 'shot.spec.js' }[suite],
+  testMatch: { e2e: ['basic.spec.js', 'reorder.spec.js', 'smoke.spec.js', 'pwa.spec.js', 'upload.spec.js', 'detect.spec.js', 'scanner.spec.js', 'drive.spec.js'], auth: 'auth.spec.js', shot: 'shot.spec.js', repro: 'repro.spec.js', filter: 'filter-repro.spec.js' }[suite],
   outputDir: 'output/results',
   fullyParallel: suite === 'e2e',
   workers: suite === 'e2e' ? 4 : 1,

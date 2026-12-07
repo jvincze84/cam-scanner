@@ -5,3 +5,4 @@ tests/repro/*
 !tests/repro/README.md
 tests/node_modules/
 .env
+secret/

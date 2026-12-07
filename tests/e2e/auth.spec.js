@@ -86,8 +86,11 @@ test('6. a new deployment: update banner, reload, new version', async ({ page, c
   await expect(page.locator('#version')).toHaveText(/-v2$/);
   await expect(banner).toBeHidden();
   const names = await page.evaluate(() => caches.keys());
-  expect(names).toHaveLength(1);
-  expect(names[0]).toMatch(/-v2$/);
+  // The app cache is replaced; the opencv.js runtime cache (same file) survives the update.
+  const app = names.filter((n) => !n.startsWith('cam-scanner-opencv-'));
+  expect(app).toHaveLength(1);
+  expect(app[0]).toMatch(/-v2$/);
+  expect(names.length - app.length).toBeLessThanOrEqual(1);
 });
 
 test('7. upload works with a session and is refused when it expired', async ({ page, context }) => {
@@ -112,8 +115,34 @@ test('8. the file list behind the proxy: works with a session, banner when it ex
   await waitForServiceWorker(page);
   await page.locator('#empty-browse').click();
   await expect(page.locator('#files-status')).not.toHaveText('Loading…');
+  const name = `auth-delete-${Date.now()}.pdf`;
+  await page.evaluate((n) => fetch(`upload/${n}`, { method: 'PUT', body: 'x' }), name);
+  await page.locator('#files-refresh').click();
+  const row = page.locator('#files li', { hasText: name });
+  await expect(row).toBeVisible();
   await context.clearCookies();
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await page.locator('#confirm-dialog [value="ok"]').click();
+  await expect(page.locator('#toast')).toContainText('session has expired');
+  await expect(row).toBeVisible();
   await page.locator('#files-refresh').click();
   await expect(page.locator('#files-status')).toHaveText('Your session has expired.');
   await expect(page.locator('[data-banner="session"]')).toBeVisible();
+});
+
+test.describe(() => {
+  // No service worker: the route below must see the worker's request for opencv.js.
+  test.use({ serviceWorkers: 'block', allowedErrors: /Failed to load resource|CORS policy|Failed to fetch|detector\.unavailable|importScripts|NetworkError/ });
+
+  test('9. session expired before the scanner loads: unavailable + session banner, no crash', async ({ page, context }) => {
+    await context.route('**/vendor/opencv.js', async (route) => {
+      await context.clearCookies(); // the session ends just now
+      await route.continue();
+    });
+    await signIn(page);
+    await expect(page.locator('html[data-scanner="unavailable"]')).toBeAttached({ timeout: 30000 });
+    await expect(page.locator('[data-banner="session"]')).toBeVisible();
+    await expect(page.locator('#toast')).toContainText('Scanner unavailable');
+    await expect(page.locator('[data-screen="home"]')).toBeVisible();
+  });
 });

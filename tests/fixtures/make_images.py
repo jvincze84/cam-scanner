@@ -27,7 +27,6 @@ def paper(width, height, seed):
     return img
 
 
-paper(1280, 720, 1).save("frame.png")
 paper(800, 1200, 2).save("portrait.png", optimize=True)
 
 # Stored landscape (1200x800) with EXIF orientation 6 -> must be displayed as portrait 800x1200.

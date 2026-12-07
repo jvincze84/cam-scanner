@@ -11,6 +11,24 @@ import { hideToast } from './toast.js';
 import { makeSortable } from './sortable.js';
 
 let sortable;
+let stale = false; // a structural change arrived during a drag
+
+// Thumbnail, rotation and processing state of a tile; also used to update a tile in place.
+function fillTile(button, page) {
+  const img = button.querySelector('img');
+  const url = thumbUrl(page);
+  if (img.getAttribute('src') !== url) img.src = url;
+  const rotation = pendingRotation(page);
+  img.style.transform = rotation ? `rotate(${rotation}deg)${rotation % 180 ? ' scale(0.7)' : ''}` : '';
+  button.classList.toggle('processing', page.status === 'processing');
+  button.classList.toggle('failed', page.status === 'error');
+  // Red: processing failed. Amber: the photo looks shaken (SPEC §6.6).
+  const badge = button.querySelector('.tile-badge');
+  const failed = page.status === 'error';
+  badge.hidden = !failed && !page.blurry;
+  badge.classList.toggle('warn', !failed && Boolean(page.blurry));
+  badge.title = failed ? S.processingFailed : page.blurry ? S.blurryPage : '';
+}
 
 function tile(page, index) {
   const button = document.createElement('button');
@@ -20,13 +38,14 @@ function tile(page, index) {
   button.setAttribute('aria-label', S.openPage(index + 1));
   const img = document.createElement('img');
   img.alt = '';
-  img.src = thumbUrl(page);
-  const rotation = pendingRotation(page);
-  if (rotation) img.style.transform = `rotate(${rotation}deg)${rotation % 180 ? ' scale(0.7)' : ''}`;
   const number = document.createElement('span');
   number.className = 'tile-number';
   number.textContent = index + 1;
-  button.append(img, number);
+  const badge = document.createElement('span');
+  badge.className = 'tile-badge';
+  badge.textContent = '!';
+  button.append(img, number, badge);
+  fillTile(button, page);
   button.onclick = () => sortable.isDragClick() || router.show('page', { pageId: page.id });
   return button;
 }
@@ -43,7 +62,9 @@ function scanTile() {
 const openCamera = () => router.show('camera');
 
 function render() {
-  sortable.cancel(); // the tiles are about to be replaced
+  // Rebuilding the grid would cancel a running drag: wait for its end.
+  if (sortable.isDragging()) return (stale = true);
+  stale = false;
   const pages = store.getPages();
   $('#doc-name').textContent = pages.length ? store.doc.name : S.appName;
   $('#empty').hidden = pages.length > 0;
@@ -72,6 +93,7 @@ export function initHome() {
   sortable = makeSortable($('#grid'), {
     scroller: $('#grid').closest('.content'),
     onDrop: (pageId, index) => store.movePage(pageId, index - store.indexOf(pageId)),
+    onEnd: () => stale && render(),
   });
   $('#home-scan').onclick = openCamera;
   $('#empty-scan').onclick = openCamera;
@@ -89,6 +111,7 @@ export function initHome() {
   $('#empty-browse').onclick = () => router.show('uploads');
   $('#menu-uploads').onclick = () => router.show('uploads');
   $('#menu-diagnostics').onclick = () => router.show('diagnostics');
+  $('#menu-settings').onclick = () => router.show('settings');
   const updateInstall = () => ($('#menu-install').hidden = !pwa.canInstall());
   pwa.onInstallChange(updateInstall);
   updateInstall();
@@ -99,7 +122,12 @@ export function initHome() {
     e.returnValue = '';
   });
 
-  store.subscribe(render);
+  // Background processing updates pages often: patch the tile instead of rebuilding the grid.
+  store.subscribe(({ type, pageId }) => {
+    const button = (type === 'update' || type === 'rotate') && $(`#grid .tile[data-page-id="${pageId}"]`);
+    if (button && store.getPage(pageId)) fillTile(button, store.getPage(pageId));
+    else render();
+  });
   router.register('home', { element: $('[data-screen="home"]'), onShow: render, onHide: () => {
     sortable.cancel();
     setMenu(false);

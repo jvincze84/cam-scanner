@@ -55,7 +55,7 @@ Without a secure context (HTTPS or `localhost`) the camera is unavailable: the a
   - 🗑 delete (no confirmation, but a 5 s "Undo" toast),
   - [P2] ✂ **Crop** → Corner editor,
   - [P3] filter strip (Original / Enhanced / Grayscale / B&W).
-- Top: back arrow, "Page 2 / 5", previous/next buttons (swipe optional).
+- Top: back arrow, "Page 2 / 5", previous/next buttons. Swipe on the preview (as built 2026-12-05, user request): left = next, right = previous; the image follows the finger (with resistance at the first / last page); a page change needs 20 % of the width or a quick flick; vertical drags are ignored (`touch-action: pan-y pinch-zoom` on the preview).
 
 ### 3.3 Corner editor [P2]
 - Full screen; the image (rotated according to the page rotation) fitted; outside the quad a translucent dark overlay; 4 draggable corner handles.
@@ -87,7 +87,7 @@ each screen change does `history.pushState({screen})`, `popstate` goes back. So 
 |---|---|---|
 | Document (page grid) | `home` | P1 |
 | Camera | `camera` | P1 (P2: outline overlay) |
-| Page editor | `page` | P1 (P2: Crop button, P3: filters) |
+| Page editor | `page` | P1 (P2: Crop button, filters, swipe) |
 | Export dialog | `export` (modal `<dialog>`) | P1 |
 | Diagnostics | `diagnostics` | P1 |
 | Uploaded files | `uploads` | P1 |
@@ -128,8 +128,8 @@ each screen change does `history.pushState({screen})`, `popstate` goes back. So 
   corners: null | [{x,y},{x,y},{x,y},{x,y}],  // [P2] normalized (0..1), relative to the UNROTATED original; order TL,TR,BR,BL; null = full image
   detectedCorners: null | [...],   // [P2] result of auto detection ("Reset" goes back to this)
   processed: Blob|null,            // [P2] warped JPEG (cache, regenerable from corners); null = no crop or still processing
-  filter: 'original'|'enhance'|'gray'|'bw',   // [P3]
-  filtered: Blob|null,             // [P3] cache
+  filter: 'original'|'enhance'|'gray'|'bw',   // [P2, D31] new pages: Settings default
+  filtered: Blob|null,             // [P2] cache
   thumb: Blob,                     // THUMB_SIDE JPEG, output of the full pipeline (incl. rotation)
   status: 'ready'|'processing'|'error',
   createdAt: number
@@ -148,7 +148,13 @@ each screen change does `history.pushState({screen})`, `popstate` goes back. So 
 | `PREVIEW_SIDE` | screen long side × `devicePixelRatio`, max 2000 | editor preview |
 | `DETECT_SIDE` | 800 | [P2] still-image detection resolution |
 | `LIVE_DETECT_SIDE` | 360 | [P2] live overlay resolution |
-| `LIVE_DETECT_INTERVAL_MS` | 200 | [P2] |
+| `LIVE_DETECT_INTERVAL_MS` | 200 | [P2] doubles (up to 1600) while a live detect takes > `LIVE_SLOW_MS` = 400 |
+| `MIN_QUAD_SCORE`, `MIN_QUAD_AREA` | 0.35, 0.15 | [P2] tuned with `tests/fixtures/detect` and real photos in `tests/repro` (D26) |
+| `FILTER_*` (worker) | 200 px, 7 %, ±25 %, ×1.08 | [P2] filters (§6.6, D31); tuned with `tests/run.sh filter` |
+| `BLUR_MAX_ANISOTROPY`, `BLUR_MIN_ENERGY` | 0.07, 15 | [P2] motion blur warning (§6.7, D29) |
+| `DETECTOR_START_DELAY_MS`, `DETECTOR_WAIT_MS`, `DETECTOR_LOAD_TIMEOUT_MS` | 1000, 30000, 120000 | [P2] start after app start; how long a new page waits for a loading scanner; then `unavailable` |
+| `DETECT_TIMEOUT_MS`, `WARP_TIMEOUT_MS` | 5000, 20000 | [P2] |
+| `CROP_TOUCH_RADIUS`, `LOUPE_SIZE`, `LOUPE_ZOOM` | 48 px, 120 px, 2 | [P2] corner editor |
 | `JPEG_QUALITY_STORE` | 0.9 | |
 | `EXPORT_PRESETS` | `small: {maxSide: 1400, quality: 0.7}`, `standard: {maxSide: 2000, quality: 0.82}`, `high: {maxSide: 3000, quality: 0.9}` | |
 | `UNDO_TIMEOUT_MS` | 5000 | |
@@ -198,31 +204,42 @@ getUserMedia({ audio: false, video: {
 - Torch: if `track.getCapabilities?.().torch` → torch button, `track.applyConstraints({ advanced: [{ torch: on }] })`.
 - Stop: `stream.getTracks().forEach(t => t.stop())` when leaving the screen and when `document.visibilityState === 'hidden'`; restart when coming back.
 - Record the actual track settings (`track.getSettings()`: width, height, facingMode) and capture path (ImageCapture / canvas) in the log for Diagnostics.
+- Autofocus [P2]: if `getCapabilities().focusMode` offers `continuous` and it is not active, `applyConstraints({ advanced: [{ focusMode: 'continuous' }] })` (Diagnostics: `camera.focusMode`).
+- **Shutter** [P2, D32]: the photo is taken at once on tap. `takePhoto()` takes 0.5–1 s on some phones (Honor 600 Pro: 0.7 s), so from the tap until the Blob arrives the shutter pulses and "Hold still…" is shown; the white flash marks the end. (A "steady shutter" that first waited for a calm preview was removed – D28 → D32.)
 
 ### 6.2 Paper detection [P2]
 Done by `detect-worker.js` (classic worker, `importScripts('../vendor/opencv.js')`). Input: `ImageData` scaled to `DETECT_SIDE` or `LIVE_DETECT_SIDE` long side (buffer passed as *transferable*). Output: **a list of candidate quads** in pixel coordinates; selection and ordering happen on the main thread in `geometry.js` (testable).
 
-Algorithm (two strategies, both produce candidates):
-1. **Edge-based**: grayscale → `GaussianBlur(5×5)` → `Canny(50, 150)` → `dilate(3×3)` → `findContours(RETR_EXTERNAL, CHAIN_APPROX_SIMPLE)`.
-2. **Brightness-based** (white paper on a darker background): grayscale → `GaussianBlur(5×5)` → `threshold(OTSU)` → `morphologyEx(CLOSE, 9×9)` → `findContours`.
-- For both: the 5 largest contours → `approxPolyDP(ε = 0.02 × perimeter)`; if it has 4 vertices and is convex → candidate. If not 4 vertices but the area is large enough → the 4 corners of `minAreaRect` are a candidate too (lower score).
+Algorithm (as built after tuning on real photos, D26). `k` = long side / 60 (odd), at `DETECT_SIDE` = 800 → 13 px.
+1. **Maps**: grey; `clean` = grey `morphologyEx(CLOSE, k×k)` + blur (text, table rules and thin texture vanish, the sheet becomes one flat area – a table border can no longer be mistaken for the sheet); `median` = `medianBlur(grey, k)` (patterned backgrounds such as lace turn flat grey); `satClean` = HSV saturation `OPEN(k×k)` + blur (paper is grey/white, desks are often coloured); `texture` = blur(|grey − median|) (busy background vs. smooth paper margin).
+2. **Contour candidates**: Canny on `clean` (40/120, 12/36), `median` (20/60) and `satClean` (30/90, 10/30) → dilate → a 1 px **frame** is drawn so a sheet leaving the photo still closes → `findContours(RETR_LIST)`; Otsu (both polarities) on `clean`, `median`, `satClean` + `OPEN(k×k)` and the smooth region of `texture` → `RETR_EXTERNAL`. Per map the 6 largest contours (10–98.5 % of the image) → **convex hull** → `approxPolyDP` with ε = 1, 2, 3.5, 5, 8 % of the perimeter until 4 corners (the hull ignores dents: shadows, fingers, folded corners).
+3. **Line candidates**: the union of the high-threshold Canny maps, dilated → `HoughLinesP` (votes 15 %, min length 20 % of the short side, gap 2 %) → near-horizontal / near-vertical (≤ 30° tilt) groups, duplicates merged, 8 longest per group → every pair × pair intersected (corners may lie ≤ 2 % outside, then clamped). Finds sheets whose outline touches clutter or a patterned background and never closes.
+4. **Filter + measurements** (worker): convex, ≥ 15 % area, interior angles 45°…135°, near-duplicates (1 %) once; a coarse edge support (12 samples per side) for all, the 40 best get the full measurements:
+   - `support[i]` 0..1: share of 48 samples along side *i* with a Sobel response ≥ 32 **across** the side (searched ± long side / 120), counted per polarity (a real sheet edge is brighter / less saturated on the same side all along; texture flips). A side on the photo border counts 0.5.
+   - `contrast[i]` = `{bright, busy, sat}`: median brightness difference of the strips 2 % of the diagonal inside / outside (`median` map), the same for `texture`, and the saturation inside. `bright`/`busy` are `null` for a side at the photo border.
 - `geometry.js`:
-  - `orderCorners(pts)` → TL, TR, BR, BL (min x+y = TL, max = BR; min y−x = TR, max = BL; on ties sort by angle around the centroid).
-  - `scoreQuad(quad, imgW, imgH)` → 0..1: area ratio (min 20 % of the image, else 0), every interior angle within 60°–120° (penalty outside), convexity required, sane aspect ratio, slight penalty for corners stuck to the image border (≤ 2 px).
-  - `pickBestQuad(candidates, imgW, imgH)` → best one, or `null` if the best score < `MIN_QUAD_SCORE` (start with 0.5, tune with fixtures).
+  - `orderCorners(pts)`: clockwise by angle around the centroid, starting at min(x + y) – one rule for every case.
+  - `scoreQuad(quad, imgW, imgH)` → 0..1 = area × angle × aspect − border: area ratio < 15 % or > 97 % (the frame itself) → 0, else 0.5 … 1 (rising up to 85 %, so of two convincing outlines – the sheet and a table on it – the larger wins); angle score 1 − Σ max(0, |a − 90°| − 30°) / 30°; aspect (short / long side) < 0.2 → 0, full from 0.4; −0.1 per corner within 2 px of the border; convexity required.
+  - `sideQuality(support, contrast)` per side = support × separation × desk: separation = 0.1 + 0.9 × min(1, bright / 30) (a fold, a table rule or a shadow line has paper on both sides); desk = 1 … 0.2 when the inner strip is more than 25 more saturated than the least saturated side's (a strip of coloured desk included). `supportFactor` = ½ mean + ½ min of the four.
+  - `rankQuads` score = `scoreQuad` × `supportFactor`; `pickBestQuad` → the best, or `null` if its score < `MIN_QUAD_SCORE` = 0.35.
+  - Results: synthetic fixtures – every easy and hard case < 0.25 % corner error except "corner outside the frame" (`null`). Real photos (`tests/repro`, 16 annotated sheets on wood, lace and patterned cloth incl. folded, wrinkled, shadowed ones + 8 crops without a sheet): the top-ranked candidate is right (IoU ≥ 0.92) on all 16; 15 pass the threshold (the 16th scores 0.25 → no crop, fix in the corner editor); no false positive on the 8 empty crops (max 0.31).
+  - Detection takes ~0.5–0.8 s at 800 px in desktop Chromium (Docker) – it runs in the background after the shot; the live outline uses 360 px.
 - Stored normalized (`/ width`, `/ height`) in `page.corners` and `page.detectedCorners`. `null` → no crop (full image).
 - Priority: rather return `null` than a wrong quad.
 
 ### 6.3 Perspective correction (warp) [P2]
+- Corners are clamped to 0..1; a quad equal to the full image is stored as `null`. Changing corners clears `processed` at once and sets `status: 'processing'`.
 - `geometry.outputSize(cornersPx)`: width = max(|TL–TR|, |BL–BR|), height = max(|TL–BL|, |TR–BR|), scaled proportionally to fit `MAX_STORE_SIDE`. Optional `snapAspect`: if within 3 % of A4 (1:√2) or Letter, snap to it.
 - Worker: `getPerspectiveTransform(src, dst)` → `warpPerspective(INTER_LINEAR, BORDER_REPLICATE)` on the **full-resolution** original → `ImageData` back → main thread: canvas → JPEG → `page.processed`.
 - Every `cv.Mat` is `delete()`d (`try/finally`).
 
 ### 6.4 Live outline on the camera [P2]
+- **Off by default** (Settings → "Live outline", `localStorage.liveOutline`, D27): detection runs on the still after every shot anyway; the preview loop costs battery and CPU and the outline was confusing when it differed from the final crop.
 - Every `LIVE_DETECT_INTERVAL_MS`, **only if the worker is idle**: video frame → `LIVE_DETECT_SIDE` canvas → `ImageData` → detect.
 - Smoothing: per-corner exponential moving average (α = 0.5); after 3 consecutive misses the overlay hides.
 - Drawing: an `<svg>` over the video, `viewBox` = intrinsic video size, `preserveAspectRatio="xMidYMid meet"` – this matches `object-fit: contain` exactly, no extra coordinate math.
 - The live result is **not** used for the captured image: after the shot, detection runs again on the still at `DETECT_SIDE`.
+- No outline while auto crop is off. A fresh `ImageData` per frame is unavoidable (`getImageData` always allocates and the buffer is transferred to the worker); the canvas is reused.
 
 ### 6.5 Rotation vs. corners [P2]
 Corners are always stored relative to the unrotated original. The corner editor shows the rotated view, so `geometry.js` maps normalized points:
@@ -235,11 +252,19 @@ Corners are always stored relative to the unrotated original. The corner editor 
 
 Unit test: `fromView(toView(p)) == p` for every rotation. Mapping a whole quad also requires **re-ordering** (after rotation the TL corner is a different point).
 
-### 6.6 Filters [P3]
-In the worker, on `processed` (or `original`):
-- `enhance`: colour; illumination normalization + contrast stretch (per channel 1 %–99 % percentile → 0–255), slight sharpening.
-- `gray`: grayscale + contrast stretch.
-- `bw`: shadow removal (background estimate: `dilate(7×7)` → `medianBlur(21)`, then `gray / background × 255`) → `adaptiveThreshold(GAUSSIAN_C, blockSize ≈ width/40 odd, C = 10)`.
+### 6.7 Motion blur warning [P2, D29]
+- The worker also returns `sharpness = {energy, anisotropy}` for the middle 60 % of the detection image: RMS Sobel energy along x and y; anisotropy = min / max of the two. Text has edges in every direction; shaking smears them along one axis.
+- `geometry.isBlurry`: energy ≥ `BLUR_MIN_ENERGY` (15, below that the picture is almost blank) and anisotropy < `BLUR_MAX_ANISOTROPY` (0.07). Measured: a shaken real page 0.04; sharp pages ≥ 0.135 (pages full of horizontal table rules are the lowest). Only computed when detection runs (auto crop on).
+- `page.blurry = true` → amber "!" badge on the tile, a note under the editor preview, and – while the camera screen is open – a toast "Page N looks blurry … Delete it and shoot again?" with a Delete action.
+
+### 6.6 Filters [P2, brought forward from P3 – D31]
+Per page `filter`: `original` | `enhance` (default for new pages, Settings → "Filter for new pages") | `gray` | `bw`. In the worker (`filter` message), on `processed ?? original` at `MAX_STORE_SIDE` → `filtered` JPEG. Without the scanner the page stays unfiltered.
+- **Paper background** (all three): on a 200 px copy, V = max(R, G, B) (coloured print is bright in its own channel, so it is not mistaken for shadow) → morphological `CLOSE` with a disc of 7 % of the long side (removes text, rules, signatures; keeps the position of a shadow edge) → light blur (k / 3). The same per channel gives the local paper colour, limited to ±25 % around the global paper colour (mean of the pixels close to the estimate) – shadows under daylight are bluish, lamp light is warm, but a large coloured band must not be whitened. Upscaled linearly.
+- `enhance`: each channel / its background × 255 × 1.08 (paper texture and noise clip to white) → black point: the darkest 1 % → 0 (at most 110).
+- `gray`: the same, then grey + black point.
+- `bw`: `gray` → blur 3×3 (halftone dots of grey cells) → black where darker than the local mean − 22 (`adaptiveThreshold(MEAN_C, block ≈ long side / 40)`) or below 60. Grey table cells turn white with black text.
+- Measured on the user's pages (`tests/run.sh filter`): hand, phone and window shadows disappear, a faint trace remains along sharp shadow edges; the lamp's orange cast is removed; a saturated blue logo band gets somewhat lighter. ~0.4–0.8 s per page in desktop Chromium (Docker).
+- Page editor: a chip row Original / Enhanced / Grey / B&W + "All pages" (applies the current page's filter to every page). Changing the filter re-runs only the filter step (`enqueue(id, {detect: false, warp: false})`); new corners clear `processed` and `filtered`.
 
 ---
 
@@ -261,16 +286,33 @@ In the worker, on `processed` (or `original`):
 
 ### 7.1 Upload to the server (`upload.js`)
 - Third button after the PDF is ready: `PUT upload/<encoded file name>` (relative URL, `redirect: 'manual'`).
-- nginx (`dav_methods PUT`) writes to `/data/upload` (volume). Only `*.pdf` names without slashes / leading dot; no delete; max 200 MB; files are world-readable.
+- nginx (`dav_methods PUT`) writes to `/data/upload` (volume). Only `*.pdf` names without slashes / leading dot; max 200 MB; files are world-readable.
 - Never overwrites: existing name → 409 → the client retries as `name-2.pdf` … `name-20.pdf`.
 - Success is only 201/204. Redirect or 401 → "session expired" + probe; network error, 413, other statuses → message, the button stays usable.
-- The published port without the auth proxy allows anonymous listing, download and upload – documented in README.
+- Progress (as built 2026-12-05, user request): the PUT uses `XMLHttpRequest` (`upload.onprogress`; `fetch` cannot report upload progress) → a bar under the status line and "Uploading… 37 % of 128 KB". XHR follows redirects, so a redirect is recognized by `responseURL` ≠ the request URL (same-origin login page); a network error (login on another origin, CORS) is followed by `fetch('upload/', {redirect: 'manual'})` to tell an expired session from being offline. The same bar shows the PDF creation (page n / total).
+- The published port without the auth proxy allows anonymous listing, download, upload and deletion – documented in README.
 
 ### 7.2 Browse uploaded files (`ui/uploads.js`)
 - Screen `uploads`, opened with "Browse uploaded" (empty Document screen, below Import; also in the menu).
-- List: `GET upload/` (nginx `autoindex_format json`), PDF files only, newest first: name, date, size, "Download". Refresh button; states loading / empty / error.
+- List: `GET upload/` (nginx `autoindex_format json`), PDF files only, newest first: name, date, size, "Delete" and "Download". Refresh button; states loading / empty / error.
 - Download: `GET upload/<name>` with `redirect: 'manual'`, accepted only as `application/pdf`, then saved from a Blob – an expired session shows the session banner instead of saving a login page or leaving the app (pages in memory survive).
-- The service worker never intercepts or caches `upload/`. No delete or rename.
+- Delete (user request 2026-12-05): confirmation dialog naming the file, then `DELETE upload/<name>` (`redirect: 'manual'`, success only 204); the row is removed, also if the file was already gone (404). Redirect / 401 → "session expired". No undo, no rename.
+- The service worker never intercepts or caches `upload/`.
+
+### 7.3 Copy to Google Drive (`drive/`, `upload.js` `driveCopy()` / `driveSyncAll()`) [user request 2026-12-06, D33]
+Two separate actions, both **on request** (there is no background sync), both with a live log view:
+1. **Save to Google Drive** in the export dialog (next to Upload): copies **only the PDF just made**. It first uploads the PDF to the server (skipped when "Upload" already did) and then copies `upload/<name>` to the Drive.
+2. **Copy all to Google Drive** on the "Uploaded files" screen: copies every PDF on the server that is not on the Drive yet.
+- **Same container as nginx** (user request): the image contains the static `rclone` binary (from the pinned official image `rclone/rclone:1.76.0`), `fcgiwrap` (apk) and the scripts in `drive/`. The entrypoint hook `40-drive.sh` writes `/tmp/drive/env` and `/tmp/drive/status.json` (`{"configured":true|false}`) and, if configured, starts `fcgiwrap`.
+- **API** (nginx → fcgiwrap → `copy.cgi` / `sync.cgi`; POST only, exactly these two scripts):
+  - `POST drive/copy?name=<percent-encoded file>.pdf` and `POST drive/sync` start a **background job** and answer `{"id":"…"}`; a refused request (name that is no plain `*.pdf` / has a path / leading dot / is not on the server) answers `400 {"error":"…"}`.
+  - The job writes rclone's log to `/tmp/drive/jobs/<id>.log`, served as `drive/log/<id>.txt` (`no-store`); the last line is `::done ok` or `::done error <reason>`. Old logs (> 24 h) are removed when a job starts. Jobs run one at a time (`flock`; a waiting job logs "Another Google Drive copy is running, waiting…").
+  - Why polling, not a streamed response: `fcgiwrap` buffers its output (measured: a log line written at t = 0 arrived at t = 4 s), and a job also survives a phone that goes to sleep or loses the connection. The app fetches the log every 0.7 s and shows new lines; 5 failed fetches in a row = "the connection was lost"; 30 min = give up.
+  - `drive/status.json` (static file) tells the app whether to show the buttons; without it nginx answers `{"configured":false}` with status 200 (a 404 would be a console error in the browser). The service worker never intercepts `drive/`.
+- **Copy only**: `rclone copy` / `copyto --ignore-existing` never deletes or changes anything on the Drive (a file deleted from the server stays on the Drive, an existing Drive file is not overwritten).
+- Credentials: `secret/rclone.conf` (git- and docker-ignored, mounted read-only at `/secret`, **readable by uid 101**) with an OAuth remote (default name `gdrive`, `DRIVE_REMOTE`) of the user's own account, scope `drive`. **A service account cannot be used**: it has no storage quota, so the Drive answers `403 storageQuotaExceeded` when it creates a file in a normal My Drive folder (only Shared Drives work; tried 2026-12-06). The target folder is `DRIVE_FOLDER_ID` (`.env`). rclone works on a private copy of the config in `/tmp` (it rewrites it when it refreshes the token).
+- UI: the log is a `<pre role="log">` (`ui/drive-log.js`, last 300 lines) that appears when an action starts: in the export dialog under the status line, on the Uploaded files screen under the button. The export dialog's log also shows the upload to the server; any option change (= new PDF) clears it.
+- Tests: `tests/run.sh drive` starts the real image with an rclone `alias` remote standing in for the Drive and checks over HTTP (one file / accented name / no overwrite / refused names / POST only / sync / no delete / later files / lock + log readable while the job runs / broken Drive / unconfigured); `e2e/drive.spec.js` answers the endpoints itself; scenarios `export-drive-log`, `uploads-drive-log`.
 
 ---
 
@@ -289,7 +331,7 @@ In the worker, on `processed` (or `original`):
 | `geometry.js` | `rotatedSize`, `fitRect`, `scaleToFit`, `pdfPageLayout`, `normalizeRotation`; [P2] `orderCorners`, `isConvex`, `isValidQuad`, `quadArea`, `interiorAngles`, `scoreQuad`, `pickBestQuad`, `normalizeQuad`/`denormalizeQuad`, `toView`/`fromView`, `quadToView`/`quadFromView`, `outputSize`, `snapAspect`, `emaQuad` | **no** | **yes** |
 | `util.js` | `makeFileName(date)`, `numberedFileName`, `sanitizeFileName`, `defaultDocName(date)`, `formatDateTime`, `formatBytes`, `parseListing`, `debounce`, `uid` | no | yes |
 | `pdf.js` | `buildPdf(pages, {pageSize, preset, name, onProgress})` → Blob | no (uses render) | e2e (PDF checked with pdf-lib in Node) |
-| `upload.js` | `uploadFile(file)` → stored name, `listUploads()`, `fetchUpload(name)`, `UploadError` | no | e2e (`upload`, `auth`) |
+| `upload.js` | `uploadFile(file)` → stored name, `listUploads()`, `fetchUpload(name)`, `deleteUpload(name)`, `UploadError` | no | e2e (`upload`, `auth`) |
 | `share.js` | `canShareFile(file)`, `shareFile(file)`, `download(blob, name)` | yes | e2e (download path) |
 | `pwa.js` | SW registration, update detection, `beforeinstallprompt`, iOS install hint, auth probe (§10.4) | yes | e2e (`auth` suite) |
 | `ui/diagnostics.js` | collects and renders the report (§14.3), "Copy report" | yes | e2e |
@@ -299,6 +341,8 @@ In the worker, on `processed` (or `original`):
 | `ui/sortable.js` | long press + drag reordering of the grid (§3.2) | yes | e2e (`reorder`) |
 | `ui/*.js` | per screen: DOM, event handlers, store subscription (`home`, `camera-view`, `page-editor`, `export-dialog`, `uploads`, `diagnostics`; helpers `dom`, `toast`, `confirm`, `importer`, `thumbs`) | yes | e2e |
 
+Processing [P2]: `ingestImage` returns new pages with `status: 'processing'`; `processing.js` picks them up from the store's `add` event (a page restored by Undo keeps its status, so finished pages are not processed again). Export waits for the queue (`whenIdle`), so the PDF gets the straightened pages. The home grid patches a tile in place on `update` / `rotate` events and postpones a full rebuild until a running drag ends.
+
 Worker message protocol [P2]:
 ```js
 // main → worker
@@ -307,18 +351,21 @@ Worker message protocol [P2]:
 { id: 9, type: 'filter', image: ImageData, filter: 'bw' }      // [P3]
 // worker → main
 { type: 'ready', version: cv.getBuildInformation ? '4.x' : '' } | { type: 'loadError', message }
-{ id: 7, ok: true, result: { candidates: [{ points: [[x,y]×4], source: 'canny'|'otsu'|'rect' }] } }
+{ id: 7, ok: true, result: { candidates: [{ points: [[x,y]×4], source: 'canny'|'otsu'|'sat'|'texture'|'lines', support: [4×0..1], contrast: [4×{bright, busy, sat}] }], sharpness: { energy, anisotropy } } }
+// { type: 'detect', debug: true } also returns maps: [{name, width, height, data}] (repro --maps)
 { id: 8, ok: true, result: ImageData }
 { id: 7, ok: false, error: 'message' }
 ```
 
-OpenCV initialization in the worker:
+OpenCV initialization in the worker (as built, D21):
 ```js
 importScripts('../vendor/opencv.js');
-async function cvReady() {
-  if (typeof cv.then === 'function') { self.cv = await cv; return; }     // some 4.x builds expose a Promise
-  if (cv.Mat) return;
-  await new Promise(r => { cv.onRuntimeInitialized = r; });
+function cvReady() {   // never `await cv`: 4.10.0's Module.then() hands over a thenable -> endless loop
+  return new Promise((resolve) => {
+    if (self.cv?.Mat) return resolve();
+    if (typeof self.cv?.then === 'function') self.cv.then((m) => { if (m?.Mat) self.cv = m; resolve(); });
+    else self.cv.onRuntimeInitialized = resolve;
+  });
 }
 ```
 Start loading OpenCV after app start, when idle (`requestIdleCallback` / `setTimeout`), not on the first photo. If it fails (network, memory, auth redirect) the app keeps working at P1 level: no auto crop, Crop button disabled, toast "Scanner unavailable".
@@ -340,7 +387,7 @@ Start loading OpenCV after app start, when idle (`requestIdleCallback` / `setTim
   - gzip for js/css/html/json (opencv.js compresses to ~3 MB).
   - No `try_files` fallback to `index.html` for missing assets (a 404 must stay a 404 so the SW never caches HTML as JS).
   - `absolute_redirect off` (a redirect must not leak the internal host / port behind a proxy).
-  - `location = /upload/` (GET: JSON listing) and `/upload/<name>.pdf` (GET, PUT without overwrite → 409, max 200 MB, `Content-Disposition: attachment`), both `no-store`, root `/data` (§7.1–7.2).
+  - `location = /upload/` (GET: JSON listing) and `/upload/<name>.pdf` (GET, DELETE, PUT without overwrite → 409, max 200 MB, `Content-Disposition: attachment`), both `no-store`, root `/data` (§7.1–7.2).
 - **docker-compose.yml**:
   ```yaml
   services:
@@ -373,7 +420,7 @@ Start loading OpenCV after app start, when idle (`requestIdleCallback` / `setTim
 | File | Source | Version |
 |---|---|---|
 | `vendor/pdf-lib.min.js` | `https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js` | 1.17.1 |
-| `vendor/opencv.js` [P2, proposal – verify and record] | `https://docs.opencv.org/4.10.0/opencv.js` (fallback: `https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js`) | 4.10.0 |
+| `vendor/opencv.js` [P2] | `https://docs.opencv.org/4.10.0/opencv.js` (10.4 MB, WASM embedded as base64 – no `.wasm` file; sha256 `e9aa9515…ea724`) | 4.10.0 |
 
 `fetch-vendor.sh` format: one `name url sha256` line per file; compute the sha256 on first download (`sha256sum`), write it in, and tell the user.
 
@@ -428,7 +475,7 @@ An OAuth proxy answers unauthenticated requests with a **302 to the identity pro
 - `sw.js`:
   - Cache name `cam-scanner-${VERSION}`; `activate` deletes other `cam-scanner-*` caches and calls `clients.claim()`.
   - `install`: precache the app shell (`./`, `index.html`, css, all js modules, icons, manifest, `vendor/pdf-lib.min.js`; list generated at build, D12) with the checks of §10.2 rule 2; `index.html` must carry this version's `app-version` meta. No automatic `skipWaiting()`.
-  - `fetch`: same-origin GET only. Navigation → network-first (§10.2 rule 3). `version.json` → network only; `upload/` → not intercepted at all. Other app files → cache-first, falling back to network (store only valid responses). [P2] `vendor/opencv.js` → cache-first, cached at runtime on first successful load (large, must not block install).
+  - `fetch`: same-origin GET only. Navigation → network-first (§10.2 rule 3). `version.json` → network only; `upload/` → not intercepted at all. Other app files → cache-first, falling back to network (store only valid responses). [P2] `vendor/opencv.js` → cache-first, cached at runtime on first successful load (large, must not block install) in its own cache `cam-scanner-opencv-<sha12>` (the Dockerfile fills in the checksum), which `activate` keeps, so an app update does not download it again; `activate` also warms it (best effort), because the first scanner start may happen before the worker controls the page.
   - `message` `'skipWaiting'` → `self.skipWaiting()`.
 - `pwa.js`: register `sw.js` (relative URL); when a new SW is `waiting` → banner "Update available" + "Reload" (with the unsaved-pages warning of §10.4) → `postMessage('skipWaiting')` → on `controllerchange` → `location.reload()` (once).
 - Install: Android – catch `beforeinstallprompt`, menu item "Install app"; iOS (not standalone) – one-time hint (Share → Add to Home Screen), stored in `localStorage`.
@@ -446,7 +493,7 @@ An OAuth proxy answers unauthenticated requests with a **302 to the identity pro
 - Blobs go into IndexedDB directly (Safari 14+ supports it).
 - Request `navigator.storage.persist()` on the first save; show usage in settings (`navigator.storage.estimate()`).
 - **iOS**: Safari may delete the storage of sites used in the browser (not installed) after 7 days without use. Installed PWAs are exempt → on the Library screen in the browser show a one-time hint "Install the app to keep your documents safe".
-- P1–P2 settings (e.g. auto-crop) live in `localStorage`.
+- P1–P2 settings (auto crop, live outline) live in `localStorage`.
 
 ---
 
@@ -484,7 +531,8 @@ The developer (model) must be able to **see and check** what the user reports. T
 - **E2E** (`tests/e2e/*.spec.js`, official Playwright Docker image, pinned in `tests/Dockerfile`):
   - The app runs from the production `Dockerfile` in a test container on a dedicated Docker network; the Playwright container reaches it as `http://localhost:8080` through `tests/forward.mjs` (D15). The test upload volume is mounted read-only into the Playwright container.
   - Specs: `smoke`, `basic`, `reorder` (incl. real touch events via CDP), `pwa`, `upload`; `auth` and `shot` run separately.
-  - Fake camera: `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-video-capture=/work/tests/fixtures/paper.y4m`.
+  - Fake camera: `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-video-capture=/work/tests/fixtures/paper-perspective.y4m` (1280×720, A4 sheet in mild perspective on a desk).
+  - [P2] `detect` (accuracy on the fixtures, Chromium + WebKit) and `scanner` (live outline, straightening, corner editor, rotation, Full image / Reset, auto crop off, scanner unavailable, PDF, offline, drag during processing). `basic` runs with auto crop off (phase 1 sizes).
   - Viewports: Pixel 7 and iPhone 14 profiles (Chromium engine).
   - A WebKit project runs the non-camera tests (import, editor, export) to catch Safari-specific JS problems early (Linux WebKit ≠ iOS Safari, but close enough for syntax/API gaps).
   - Downloaded PDFs are checked in Node with `pdf-lib` (page count, page sizes, orientation).
@@ -500,10 +548,10 @@ The developer (model) must be able to **see and check** what the user reports. T
 - **Screenshots** (`tests/run.sh screenshots`): every screen in light and dark, Pixel and iPhone sizes → `tests/output/*.png`.
 - **Ad-hoc screenshot** (`tests/run.sh shot <scenario> [--device iphone|pixel] [--dark]`): `tests/e2e/scenarios.js` exports named functions that drive the app into a state (`empty`, `grid3`, `dragging`, `menu`, `editor-rotated`, `delete-undo`, `export-dialog`, `export-done`, `uploads`, `camera`, `camera-denied`, `diagnostics`, `session-expired`, `unsaved-warning`, `update-available`, [P2] `crop`, `camera-overlay`…). Used to reproduce what the user describes and look at it.
 - **Fixtures** (`tests/fixtures/`):
-  - Now: `generate.sh` + `make_images.py` create `portrait.png`, `exif6.jpg` and `paper.y4m`.
+  - `generate.sh` + `make_images.py` create `portrait.png`, `exif6.jpg`; `make_detect.py` creates `detect/*.jpg` + `detect/fixtures.json` (6 easy, 4 hard) and the frame of `paper-perspective.y4m`.
   - [P2] `generate.sh`: Python (Pillow) in Docker draws synthetic photos: white "paper" with text lines, varying perspective, backgrounds (dark wood-like texture, grey desk, light desk, noisy), shadows; plus `fixtures.json` with the true corners and a difficulty tag (`easy` / `hard`). ffmpeg (in Docker) makes `.y4m` videos for the fake camera.
   - Generated images (and [P2] `fixtures.json`) are committed (small); `.y4m` is not (large, regenerated by `generate.sh`, called by `run.sh` when missing).
-- **Repro** [P2] (`tests/run.sh repro <photo>`): runs detection in headless Chromium on a real photo the user provides (`tests/repro/`, git-ignored except a README) and writes `tests/output/repro-<name>.png` with all candidates (thin, coloured by strategy) and the chosen quad (thick), plus scores in the console. Photos with hand-annotated corners can be promoted to `tests/fixtures/real/` as regression cases.
+- **Repro** [P2] (`tests/run.sh repro <photo>`): runs detection in headless Chromium on a real photo the user provides (`tests/repro/`, git-ignored except a README) and writes `tests/output/repro-<name>.png` with all candidates (thin, coloured by strategy) and the chosen quad (thick), plus scores in the console. Optional `tests/repro/truth.json` (git-ignored: the photos are private documents) holds hand-annotated corners per file (normalized TL TR BR BL, `null` = no sheet); then the run prints a summary with the IoU of the chosen and of the top-ranked quad, the best IoU among all candidates (generation vs. ranking problem), the sharpness, and the mean IoU. `--maps` also writes `repro-<name>-maps.png` with the detector's intermediate maps and the kept Hough lines.
 
 ### 14.2 Real phone testing
 - **Main path**: NetBird reverse proxy with HTTPS + login → compose on port 8769. The user sends feedback and Diagnostics reports.
@@ -547,13 +595,26 @@ JSON, also rendered as a readable list; "Copy report" uses `navigator.clipboard.
 | D15 | Tests reach the containers as `localhost` through a small TCP forwarder (`tests/forward.mjs`) | a real secure context without browser flags, also in WebKit; closing a forwarder gives a real offline test |
 | D16 | Undo in the page editor jumps to the restored page; pages carry `thumbRotation` (rotation the thumbnail reflects) | less surprising; CSS can rotate a stale thumbnail meanwhile |
 | D17 | Upload is plain nginx WebDAV `PUT` into a volume, without overwrite (user request) | no application server or extra dependency; auth stays in the proxy |
-| D18 | Uploaded files can be listed and downloaded in the app; no delete (user request) | plain nginx autoindex, no server code |
+| D18 | Uploaded files can be listed, downloaded and (since 2026-12-05) deleted in the app, delete after a confirmation (user requests) | plain nginx autoindex and WebDAV `DELETE`, no server code |
 | D19 | Pages are reordered by long press (350 ms) + drag in the grid; a quick swipe scrolls; the editor's Move earlier / later buttons stay (user request) | touch and mouse via Pointer Events, no library; buttons remain as the accessible path |
 | D20 | The body is pinned with `position: fixed; inset: 0`; no `vh` / `dvh` heights; header and toolbars never shrink | a toolbar slid off screen on a Honor 600 Pro after an update reload; confirmed fixed by the user |
+| D21 | `cvReady()` never awaits `cv` (see §8) | OpenCV.js 4.10.0 uses the old Emscripten `Module.then`; awaiting it never settles |
+| D22 | With auto crop off, OpenCV is loaded only when needed (corner editor, or switching auto crop on) and the camera shows no outline | saves ~10 MB download and 100+ MB memory for users who do not want cropping; also keeps the phase-1 test suite light |
+| D23 | A second Canny pass with low thresholds (15, 45) | white paper on a light desk was never found with (50, 150); no regressions on the fixtures, +15 ms |
+| D24 | "Full image" in the corner editor applies at once (`corners = null`) and returns; "Reset" only moves the handles | one tap for the common "do not crop" case |
+| D25 | Export waits for the processing queue | otherwise a PDF made right after scanning contains uncropped pages |
+| D26 | Detection rebuilt (§6.2): text removal by closing, median / saturation / texture maps, convex hull, Hough line candidates, per-side edge support + contrast + inner saturation; `MIN_QUAD_SCORE` 0.5 → 0.35 | the first real-device test (2026-12-05): table borders were taken for the sheet, nothing was found on a lace tablecloth or with a hand shadow; tuned on 16 annotated real photos + 8 empty crops (`tests/run.sh repro`), mean IoU 0.71 → 0.93 |
+| D27 | Live outline off by default (setting) | the user asked for detection only after the shot, "as if imported"; saves battery / CPU |
+| D28 | (replaced by D32) Steady shutter: wait ≤ 800 ms for a calm preview before taking the photo | a real test PDF had a page with strong horizontal motion blur (tap shake, long indoor exposure) |
+| D29 | Motion blur warning from gradient anisotropy, threshold 0.07 | separates the shaken page (0.04) from every sharp one (≥ 0.135); conservative to avoid false alarms |
+| D30 | `DETECT_SIDE` stays 800 | 640 lost two real photos (lace, shadow) |
+| D31 | Filters (PLAN3 B) brought into P2; new pages default to **Enhanced**; text chips instead of 4 preview images | the user's second test (2026-12-05): detection fine, shadows (hand, phone, window) are the remaining problem; previews would need 4 worker runs per page |
+| D32 | Steady shutter removed; "Hold still…" + pulsing shutter until the photo is taken, flash at the end | Diagnostics from the Honor 600 Pro: the wait always hit its limit (1.05 s, preview noise 2–4 > 3) and `takePhoto()` added 0.7 s; the user: the app shoots slower than the camera app, so they moved |
+| D33 | Google Drive copy (user request 2026-12-06): rclone + fcgiwrap + small CGI scripts inside the app image (one container); two on-request actions (this PDF / all PDFs) that start a background job whose log the app polls and shows as a console; copy only, `--ignore-existing`; OAuth of the user's account | no application backend is added; a service account has no Drive storage quota (403); fcgiwrap buffers, so a polled log file instead of a streamed response; nothing on the Drive is ever deleted |
 
 ## 16. Open questions (ask the user when relevant)
 - NetBird proxy hostname / sub-path (only needed for README examples; the app uses relative URLs).
 - Is "Export as images" (JPEGs) wanted next to PDF?
 - Is PLAN3 wanted at all, and which parts?
-- Should the compose port be bound to the proxy's interface only? As published, anyone who reaches it can list, download and upload without login.
-- Are delete (and, for iOS, share) wanted in "Browse uploaded"?
+- Should the compose port be bound to the proxy's interface only? As published, anyone who reaches it can list, download, upload and delete without login.
+- Is share (for iOS) wanted in "Browse uploaded"?

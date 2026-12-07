@@ -5,6 +5,8 @@ import { log } from '../log.js';
 import { store } from '../store.js';
 import * as camera from '../camera.js';
 import * as pwa from '../pwa.js';
+import * as detector from '../detector.js';
+import { getAutoCrop, getLiveOutline, getDefaultFilter } from '../settings.js';
 import * as router from '../router.js';
 import { canShareFile } from '../share.js';
 import { createCanvas } from '../image.js';
@@ -94,7 +96,11 @@ export async function collectReport() {
     },
     camera: camera.getInfo(),
     pwa: pwa.getState(),
-    document: { pages: store.count(), pageSizes: store.getPages().map((p) => `${p.width}x${p.height} r${p.rotation} ${Math.round(p.original.size / 1024)}KB`) },
+    detector: { ...detector.getInfo(), autoCrop: getAutoCrop(), liveOutline: getLiveOutline(), filter: getDefaultFilter() },
+    document: {
+      pages: store.count(),
+      pageSizes: store.getPages().map((p) => `${p.width}x${p.height} r${p.rotation} ${Math.round(p.original.size / 1024)}KB ${p.corners ? 'cropped' : 'full'} ${p.filter}${p.filtered ? '' : p.filter === 'original' ? '' : '(pending)'} ${p.status}`),
+    },
     log: log.getEntries(),
   };
 }

@@ -7,7 +7,7 @@ import { log } from '../log.js';
 
 const ITEM = '.tile[data-page-id]';
 
-export function makeSortable(grid, { scroller, onDrop }) {
+export function makeSortable(grid, { scroller, onDrop, onEnd }) {
   let press = null; // finger down, waiting for the long press
   let drag = null;
   let ignoreClickUntil = 0;
@@ -89,6 +89,7 @@ export function makeSortable(grid, { scroller, onDrop }) {
       log.info('pages.reorder', `${from + 1} -> ${to + 1}`);
       onDrop(tile.dataset.pageId, to);
     }
+    onEnd?.();
   }
 
   grid.addEventListener('pointerdown', (e) => {
@@ -129,6 +130,7 @@ export function makeSortable(grid, { scroller, onDrop }) {
 
   return {
     cancel: () => finish(false),
+    isDragging: () => Boolean(drag),
     // True for the click that the browser may fire right after a drag.
     isDragClick: () => performance.now() < ignoreClickUntil,
   };
